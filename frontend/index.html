@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="行历" />
+  <meta name="theme-color" content="#dfd2f7" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/icon.svg" />
+  <link rel="stylesheet" href="/css/app.css" />
+  <title>行历 Chrono — 日程与随手记</title>
+</head>
+<body data-theme="aurora">
+
+  <!-- Optical Light Field -->
+  <div class="optical-stage" aria-hidden="true">
+    <div class="caustic-orb o1"></div>
+    <div class="caustic-orb o2"></div>
+    <div class="caustic-orb o3"></div>
+    <svg class="light-ribbons" viewBox="0 0 1600 900" preserveAspectRatio="none">
+      <path class="ribbon-path-1" d="M-120,760 C320,580 520,160 980,260 C1320,330 1460,120 1720,60" />
+      <path class="ribbon-path-2" d="M-100,240 C280,420 680,690 1120,520 C1390,415 1520,580 1720,690" />
+      <path class="ribbon-path-3" d="M180,960 C480,650 840,460 1340,740" />
+    </svg>
+  </div>
+
+  <!-- Auth Gate (Login / First Admin Setup) -->
+  <div id="authGate" class="auth-gate">
+    <form class="auth-box" onsubmit="submitAuth(event)">
+      <div class="auth-brand">
+        <div class="glass-app-icon" style="width:44px;height:44px;border-radius:13px;font-size:18px;">历</div>
+        <h2 id="authTitle" style="font-size:18px;font-weight:750;">登录行历</h2>
+      </div>
+      <div id="authNotice" class="auth-notice" style="display:none;"></div>
+      <div id="authSwitchTabs" class="liquid-capsule" style="display:none;width:100%;">
+        <button type="button" class="seg-pill active" id="tabAuthLogin" style="flex:1" onclick="setAuthMode('login')">登录</button>
+        <button type="button" class="seg-pill" id="tabAuthReg" style="flex:1" onclick="setAuthMode('register')">注册账号</button>
+      </div>
+      <div class="f-group">
+        <label class="f-lbl">用户名</label>
+        <input id="authUsername" type="text" class="f-ctrl" autocomplete="username" required placeholder="请输入登录账号" />
+      </div>
+      <div class="f-group" id="authNickGroup" style="display:none;">
+        <label class="f-lbl">显示名称</label>
+        <input id="authDisplayName" type="text" class="f-ctrl" placeholder="例如：林晓" />
+      </div>
+      <div class="f-group">
+        <label class="f-lbl">登录密码</label>
+        <input id="authPassword" type="password" class="f-ctrl" autocomplete="current-password" required placeholder="请输入密码（至少 6 位）" />
+      </div>
+      <button type="submit" id="authSubmitBtn" class="btn-save" style="width:100%;padding:10px;font-size:13.5px;">进入我的日历</button>
+    </form>
+  </div>
+
+  <!-- Dynamic Island Auto-Reminder Banner -->
+  <div id="liquidIsland" class="liquid-island">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+      <div style="width:32px;height:32px;border-radius:50%;background:var(--accent-solid);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      </div>
+      <div style="min-width:0;">
+        <div id="islandTitle" style="font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">工作计划提醒</div>
+        <div id="islandSub" style="font-size:11px;color:rgba(248,250,252,0.72);">到点自动提醒</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-shrink:0;">
+      <button onclick="completeIslandPlan()" style="border:none;padding:5px 11px;border-radius:999px;background:#10b981;color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;">完成</button>
+      <button onclick="snoozeIslandPlan()" style="border:none;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fff;font-size:11.5px;font-weight:600;cursor:pointer;">延后10分</button>
+    </div>
+  </div>
+
+  <div id="toastPill" class="toast-pill"></div>
+
+  <!-- Right-Click / Long-Press Date Context Menu -->
+  <div id="ctxMenu" class="liquid-ctx-menu">
+    <div id="ctxDateLabel" class="ctx-title">日期操作</div>
+    <button class="ctx-btn" onclick="openQuickModal('plan')">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      添加工作计划
+    </button>
+    <button class="ctx-btn" onclick="openQuickModal('note')">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      添加随手记
+    </button>
+    <div class="ctx-sep"></div>
+    <button class="ctx-btn" onclick="ctxMarkAllDone()">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+      当日计划全部完成
+    </button>
+    <button class="ctx-btn" onclick="ctxCopyDay()">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      复制当日日程摘要
+    </button>
+  </div>
+
+  <!-- Single-Screen Main Shell -->
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="top-cluster">
+        <div class="brand">
+          <span class="glass-app-icon" id="brandDayNum">--</span>
+          <span class="brand-name">行历</span>
+        </div>
+
+        <!-- Left/Right Arrows + Clickable Year-Month Mini Calendar Picker -->
+        <div class="period-host" id="periodHost">
+          <div class="liquid-capsule">
+            <button class="nav-circle" onclick="shiftPeriod(-1)" title="上一页">
+              <svg class="ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <button class="period-trigger-btn" id="periodTriggerBtn" onclick="toggleYmPopover()" title="点击快速选择年月与日期">
+              <span id="periodLabel">2026年 12月</span>
+              <span class="period-caret">▾</span>
+            </button>
+            <button class="nav-circle" onclick="shiftPeriod(1)" title="下一页">
+              <svg class="ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+            <button class="capsule-action" onclick="goToday()">今天</button>
+          </div>
+
+          <!-- Mini Year-Month & Mini Calendar Dropdown -->
+          <div id="ymPopover" class="ym-popover">
+            <div class="ym-left">
+              <div class="ym-year-bar">
+                <button class="nav-circle" onclick="shiftPickerYear(-1)" title="上一年">‹</button>
+                <span class="ym-year-label" id="ymYearLabel" onclick="promptYearJump()" title="点击输入年份">2026年</span>
+                <button class="nav-circle" onclick="shiftPickerYear(1)" title="下一年">›</button>
+              </div>
+              <div id="ymMonthsGrid" class="ym-months-grid"></div>
+            </div>
+            <div class="ym-right">
+              <div class="ym-mini-title">
+                <span id="ymMiniTitle">2026年 12月</span>
+                <span style="font-size:10.5px;color:var(--accent);cursor:pointer" onclick="goToday();closeYmPopover()">回到今天</span>
+              </div>
+              <div class="ym-mini-wk">
+                <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+              </div>
+              <div id="ymMiniDays" class="ym-mini-days"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="liquid-capsule">
+          <button class="seg-pill active" id="btnMonth" onclick="setView('month')">月视图</button>
+          <button class="seg-pill" id="btnWeek" onclick="setView('week')">周视图</button>
+        </div>
+      </div>
+
+      <!-- Direct Main-Page Search Capsule -->
+      <div class="search-host" id="searchHost">
+        <div class="search-capsule">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="searchInput" type="text" class="search-field" placeholder="搜索计划或随手记..."
+                 onfocus="openSearch()" oninput="onSearchType()" />
+          <button id="searchClear" class="clear-x" onclick="clearSearch()">✕</button>
+          <span id="searchKbd" class="kbd-tag">Ctrl K</span>
+        </div>
+
+        <div id="searchPopover" class="search-popover">
+          <div class="s-filter-row">
+            <button class="s-pill active" onclick="setScope('all', this)">全部</button>
+            <button class="s-pill" onclick="setScope('todo', this)">未完成</button>
+            <button class="s-pill" onclick="setScope('plan', this)">工作计划</button>
+            <button class="s-pill" onclick="setScope('note', this)">随手记</button>
+          </div>
+          <div id="searchResults" class="s-list"></div>
+        </div>
+      </div>
+
+      <!-- 3 Selected Themes (Default: 晨曦流光) & Utilities -->
+      <div class="top-cluster">
+        <div class="liquid-capsule" title="切换视觉主题">
+          <button class="seg-pill active" onclick="applyTheme('aurora', this, true)">晨曦流光</button>
+          <button class="seg-pill" onclick="applyTheme('alpine', this, true)">冰川极昼</button>
+          <button class="seg-pill" onclick="applyTheme('titanium', this, true)">钛金浅灰</button>
+        </div>
+
+        <button class="glass-pill-btn" onclick="openNotifySettings()" title="推送与 iPhone 联动设置">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          提醒设置
+        </button>
+
+        <button class="avatar-orb" id="userAvatarBtn" onclick="openAccountModal()" title="账号与备份管理">我</button>
+      </div>
+    </header>
+
+    <!-- Main Dual-Pane Workspace -->
+    <main class="workspace">
+      <section class="calendar-stage liquid-tray" id="calendarStage">
+        <div class="weekday-row">
+          <div>周一</div>
+          <div>周二</div>
+          <div>周三</div>
+          <div>周四</div>
+          <div>周五</div>
+          <div class="wk-end">周六</div>
+          <div class="wk-end">周日</div>
+        </div>
+        <div id="matrixGrid" class="matrix-grid"></div>
+      </section>
+
+      <aside class="side-stack">
+        <!-- Card 1: 工作计划 -->
+        <section class="side-glass-card plans-box liquid-tray">
+          <div class="sc-header">
+            <div class="sc-title-group">
+              <span class="sc-title">工作计划</span>
+              <span class="sc-date" id="activeDateLabel">--</span>
+            </div>
+            <span class="badge-count" id="planRatio">0 / 0</span>
+          </div>
+
+          <div class="inline-composer">
+            <div class="ic-top">
+              <input id="quickPlanInput" type="text" class="ic-input" placeholder="输入工作计划，回车添加..."
+                     onkeydown="if(event.key==='Enter') addQuickPlan()" />
+              <button class="ic-btn" onclick="addQuickPlan()">添加</button>
+            </div>
+            <div class="ic-tools">
+              <div class="ic-selects">
+                <input id="quickPlanTime" type="time" class="glass-mini-ctrl" value="09:30" />
+                <select id="quickPlanRemind" class="glass-mini-ctrl">
+                  <option value="15">提前15分</option>
+                  <option value="0">准点提醒</option>
+                  <option value="5">提前5分</option>
+                  <option value="30">提前30分</option>
+                  <option value="60">提前1小时</option>
+                  <option value="1440">提前1天</option>
+                  <option value="">不提醒</option>
+                </select>
+                <select id="quickPlanRepeat" class="glass-mini-ctrl">
+                  <option value="">单次</option>
+                  <option value="daily">每天</option>
+                  <option value="workday">工作日</option>
+                  <option value="weekly">每周</option>
+                  <option value="monthly">每月</option>
+                  <option value="yearly">每年</option>
+                </select>
+              </div>
+              <div class="dot-group">
+                <button class="cat-orb active" style="background:var(--cat-work-bar)" onclick="selectCat('work', this)" title="日常工作"></button>
+                <button class="cat-orb" style="background:var(--cat-urgent-bar)" onclick="selectCat('urgent', this)" title="重要紧急"></button>
+                <button class="cat-orb" style="background:var(--cat-personal-bar)" onclick="selectCat('personal', this)" title="个人事务"></button>
+                <button class="cat-orb" style="background:var(--cat-cycle-bar)" onclick="selectCat('cycle', this)" title="周期例项"></button>
+              </div>
+            </div>
+          </div>
+
+          <div id="plansContainer" class="sc-list"></div>
+        </section>
+
+        <!-- Card 2: 随手记 -->
+        <section class="side-glass-card notes-box liquid-tray">
+          <div class="sc-header">
+            <div class="sc-title-group">
+              <span class="sc-title">随手记</span>
+            </div>
+            <span class="badge-count" id="notesTotal">0</span>
+          </div>
+
+          <div class="inline-composer" style="padding:6px 9px;">
+            <div class="ic-top">
+              <input id="quickNoteInput" type="text" class="ic-input" placeholder="输入纪要或备忘，回车保存..."
+                     onkeydown="if(event.key==='Enter') addQuickNote()" />
+              <button class="ic-btn" onclick="addQuickNote()">记录</button>
+            </div>
+          </div>
+
+          <div id="notesContainer" class="sc-list"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Create / Edit Plan & Note Modal -->
+  <div id="quickModal" class="modal-overlay" onclick="if(event.target===this) closeModal('quickModal')">
+    <div class="liquid-modal">
+      <div class="lm-head">
+        <h3 id="qmTitle">新建工作计划</h3>
+        <button class="nav-circle" onclick="closeModal('quickModal')">✕</button>
+      </div>
+
+      <div id="qmPlanBox" style="display:flex;flex-direction:column;gap:11px;">
+        <div class="f-group">
+          <label class="f-lbl">计划事项</label>
+          <input id="mPlanTitle" type="text" class="f-ctrl" placeholder="输入工作计划内容..." onkeydown="if(event.key==='Enter') saveModal()" />
+        </div>
+        <div class="grid-2">
+          <div class="f-group">
+            <label class="f-lbl">日期</label>
+            <input id="mPlanDate" type="date" class="f-ctrl" />
+          </div>
+          <div class="f-group">
+            <label class="f-lbl">时间（留空为全天）</label>
+            <input id="mPlanTime" type="time" class="f-ctrl" value="09:30" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="f-group">
+            <label class="f-lbl">自动提醒</label>
+            <select id="mPlanRemind" class="f-ctrl">
+              <option value="15">提前 15 分钟</option>
+              <option value="0">准点提醒</option>
+              <option value="5">提前 5 分钟</option>
+              <option value="30">提前 30 分钟</option>
+              <option value="60">提前 1 小时</option>
+              <option value="1440">提前 1 天</option>
+              <option value="">不提醒</option>
+            </select>
+          </div>
+          <div class="f-group">
+            <label class="f-lbl">分类与重复</label>
+            <div style="display:flex;gap:6px;">
+              <select id="mPlanCat" class="f-ctrl">
+                <option value="work">工作</option>
+                <option value="urgent">紧急</option>
+                <option value="personal">个人</option>
+                <option value="cycle">周期</option>
+              </select>
+              <select id="mPlanRepeat" class="f-ctrl">
+                <option value="">单次</option>
+                <option value="daily">每天</option>
+                <option value="workday">工作日</option>
+                <option value="weekly">每周</option>
+                <option value="monthly">每月</option>
+                <option value="yearly">每年</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="f-group">
+          <label class="f-lbl">补充备注（可选）</label>
+          <textarea id="mPlanDetails" class="f-ctrl" style="min-height:60px;" placeholder="附加说明、会议链接或跟进细节..."></textarea>
+        </div>
+      </div>
+
+      <div id="qmNoteBox" style="display:none;flex-direction:column;gap:11px;">
+        <div class="f-group">
+          <label class="f-lbl">日期</label>
+          <input id="mNoteDate" type="date" class="f-ctrl" />
+        </div>
+        <div class="f-group">
+          <label class="f-lbl">随手记内容（Ctrl + Enter 保存）</label>
+          <textarea id="mNoteText" class="f-ctrl" placeholder="输入会议纪要或备忘..."
+                    onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter') saveModal()"></textarea>
+        </div>
+      </div>
+
+      <div class="lm-foot">
+        <button class="btn-cancel" onclick="closeModal('quickModal')">取消</button>
+        <button class="btn-save" onclick="saveModal()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Real Multi-Channel Notification & iPhone Linkage Modal -->
+  <div id="settingsModal" class="modal-overlay" onclick="if(event.target===this) closeModal('settingsModal')">
+    <div class="liquid-modal wide">
+      <div class="lm-head">
+        <h3>自动提醒与 iPhone 联动配置</h3>
+        <button class="nav-circle" onclick="closeModal('settingsModal')">✕</button>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <!-- 1. iPhone Bark -->
+        <div class="channel-card">
+          <div class="ch-top">
+            <div>
+              <div class="ci-title">1. iPhone Bark 锁屏推送（最推荐 · 免证书秒推 APNs）</div>
+              <div class="ci-sub">在 iPhone App Store 安装免费开源的 Bark，填入推送 Key 或完整地址即可</div>
+            </div>
+            <label class="ios-toggle"><input id="cfgBarkOn" type="checkbox" /><span class="tg-track"></span></label>
+          </div>
+          <div class="grid-2">
+            <input id="cfgBarkKey" type="text" class="f-ctrl" placeholder="Bark Key 或 https://api.day.app/你的Key" />
+            <div style="display:flex;gap:6px;">
+              <select id="cfgBarkLevel" class="f-ctrl">
+                <option value="timeSensitive">时效性通知(可破勿扰)</option>
+                <option value="active">普通锁屏提醒</option>
+                <option value="critical">重要警告(静音强响)</option>
+              </select>
+              <button type="button" class="btn-cancel" style="white-space:nowrap" onclick="testChannel('bark')">测试</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Desktop Banner & Sound -->
+        <div class="channel-card">
+          <div class="ch-top">
+            <div>
+              <div class="ci-title">2. 电脑桌面弹窗通知与和弦提示音</div>
+              <div class="ci-sub">打开网页或安装为 Windows 桌面应用时，到点自动弹通知与灵动岛横幅</div>
+            </div>
+            <label class="ios-toggle"><input id="cfgDesktopOn" type="checkbox" checked /><span class="tg-track"></span></label>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;">
+            <label style="font-size:12px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+              <input id="cfgSoundOn" type="checkbox" checked /> 启用清脆提示音
+            </label>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-cancel" onclick="requestBrowserNotifyPerm()">开启系统弹窗权限</button>
+              <button type="button" class="btn-cancel" onclick="localBannerPreview()">试听与预览</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. iOS Safari Home Screen Web Push -->
+        <div class="channel-card">
+          <div class="ch-top">
+            <div>
+              <div class="ci-title">3. iOS Safari 主屏幕 / 桌面原生 Web Push</div>
+              <div class="ci-sub">iPhone 用 Safari 打开本页 → 点底部「分享 → 添加到主屏幕」后点击右侧订阅即可直接收系统推送</div>
+            </div>
+            <label class="ios-toggle"><input id="cfgWebpushOn" type="checkbox" /><span class="tg-track"></span></label>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" class="btn-cancel" onclick="subscribeCurrentDevicePush()">订阅当前设备</button>
+            <button type="button" class="btn-cancel" onclick="testChannel('webpush')">测试 Web Push</button>
+          </div>
+        </div>
+
+        <!-- 4. WeChat / IM / Email Collapsible -->
+        <details class="channel-card">
+          <summary style="cursor:pointer;font-size:13px;font-weight:700;outline:none;">
+            4. 微信(Server酱) / 企业微信 / 飞书 / 钉钉 / 邮件通知（点击展开）
+          </summary>
+          <div style="display:flex;flex-direction:column;gap:9px;margin-top:10px;">
+            <div class="grid-2">
+              <div class="f-group">
+                <label class="f-lbl"><input id="cfgServerchanOn" type="checkbox" /> 微信 Server酱 SendKey</label>
+                <input id="cfgServerchanKey" type="text" class="f-ctrl" placeholder="SCTxxxxxx..." />
+              </div>
+              <div class="f-group">
+                <label class="f-lbl"><input id="cfgWecomOn" type="checkbox" /> 企业微信机器人 Webhook</label>
+                <input id="cfgWecomUrl" type="text" class="f-ctrl" placeholder="https://qyapi.weixin.qq.com/..." />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="f-group">
+                <label class="f-lbl"><input id="cfgFeishuOn" type="checkbox" /> 飞书机器人 Webhook</label>
+                <input id="cfgFeishuUrl" type="text" class="f-ctrl" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
+              </div>
+              <div class="f-group">
+                <label class="f-lbl"><input id="cfgDingtalkOn" type="checkbox" /> 钉钉机器人 Webhook</label>
+                <input id="cfgDingtalkUrl" type="text" class="f-ctrl" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="f-group">
+                <label class="f-lbl"><input id="cfgWebhookOn" type="checkbox" /> 自定义通用 Webhook URL</label>
+                <input id="cfgWebhookUrl" type="text" class="f-ctrl" placeholder="https://..." />
+              </div>
+              <div class="f-group">
+                <label class="f-lbl"><input id="cfgEmailOn" type="checkbox" /> 接收提醒邮箱地址</label>
+                <input id="cfgEmailTo" type="email" class="f-ctrl" placeholder="you@example.com" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="f-group">
+                <label class="f-lbl">Resend 邮件 API Key（Cloudflare 推荐）</label>
+                <input id="cfgResendKey" type="password" class="f-ctrl" placeholder="re_xxxxxxxx..." />
+              </div>
+              <div class="f-group">
+                <label class="f-lbl">发件人地址 (Resend From / SMTP User)</label>
+                <input id="cfgResendFrom" type="text" class="f-ctrl" placeholder="onboarding@resend.dev 或邮箱账号" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="f-group">
+                <label class="f-lbl">SMTP 服务器与端口（本地/VPS 可选，如 smtp.qq.com:465）</label>
+                <input id="cfgSmtpHost" type="text" class="f-ctrl" placeholder="smtp.qq.com:465" />
+              </div>
+              <div class="f-group">
+                <label class="f-lbl">SMTP 授权码/密码</label>
+                <input id="cfgSmtpPass" type="password" class="f-ctrl" placeholder="邮箱 SMTP 授权码" />
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <!-- 5. iOS Native Calendar .ics Subscription -->
+        <div class="channel-card">
+          <div class="ci-title">5. iPhone 系统自带日历 / Outlook 订阅链接 (.ics)</div>
+          <div class="ci-sub">可在 iPhone「设置 → 日历 → 账户 → 添加已订阅的日历」粘贴下方私密地址同步查看</div>
+          <div style="display:flex;gap:6px;">
+            <input id="icsUrlBox" type="text" class="f-ctrl" readonly />
+            <button type="button" class="btn-cancel" style="white-space:nowrap" onclick="copyIcsUrl()">复制</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="lm-foot">
+        <button type="button" class="btn-cancel" onclick="testChannel('all')">测试已开启通道</button>
+        <button type="button" class="btn-cancel" onclick="closeModal('settingsModal')">取消</button>
+        <button type="button" class="btn-save" onclick="saveNotifySettings()">保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account, Data Backup & Admin User Control Modal -->
+  <div id="accountModal" class="modal-overlay" onclick="if(event.target===this) closeModal('accountModal')">
+    <div class="liquid-modal wide">
+      <div class="lm-head">
+        <h3>账号空间与数据同步</h3>
+        <button class="nav-circle" onclick="closeModal('accountModal')">✕</button>
+      </div>
+
+      <div class="channel-card">
+        <div class="ch-top">
+          <div>
+            <div class="ci-title" id="accUserLabel">--</div>
+            <div class="ci-sub" id="accRoleSub">多用户独立日历空间</div>
+          </div>
+          <button type="button" class="btn-danger" onclick="logout()">退出登录</button>
+        </div>
+        <div class="grid-2">
+          <div class="f-group">
+            <label class="f-lbl">显示名称</label>
+            <input id="accDisplayName" type="text" class="f-ctrl" />
+          </div>
+          <div class="f-group">
+            <label class="f-lbl">所在时区（用于精准计算定时推送）</label>
+            <select id="accTimezone" class="f-ctrl">
+              <option value="Asia/Shanghai">中国标准时间 (UTC+8)</option>
+              <option value="Asia/Tokyo">东京 (UTC+9)</option>
+              <option value="Asia/Singapore">新加坡 (UTC+8)</option>
+              <option value="Europe/London">伦敦 (UTC+0/+1)</option>
+              <option value="America/New_York">纽约 (UTC-5/-4)</option>
+              <option value="America/Los_Angeles">洛杉矶 (UTC-8/-7)</option>
+              <option value="UTC">协调世界时 (UTC)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="f-group">
+            <label class="f-lbl">修改密码（不修改请留空）</label>
+            <input id="accNewPwd" type="password" class="f-ctrl" placeholder="输入新密码（至少 6 位）" />
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button type="button" class="btn-save" style="width:100%" onclick="saveProfile()">更新个人资料</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cross-Deployment Data Portability (Windows <-> VPS <-> Cloudflare) -->
+      <div class="channel-card">
+        <div class="ci-title">单机 / VPS / Cloudflare 数据一键备份与迁移</div>
+        <div class="ci-sub">导出 JSON 备份文件后，可在本地版、VPS 版和 Cloudflare 版之间一键无损迁移全部计划与随手记</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-cancel" onclick="exportBackupJson()">导出 JSON 备份</button>
+          <label class="btn-cancel" style="display:inline-flex;align-items:center;cursor:pointer;">
+            导入 JSON 恢复
+            <input type="file" accept=".json,application/json" style="display:none" onchange="importBackupJson(event)" />
+          </label>
+        </div>
+      </div>
+
+      <!-- Admin-Only Security & Multi-User Management -->
+      <div id="adminPanel" class="channel-card" style="display:none;">
+        <div class="ch-top">
+          <div>
+            <div class="ci-title">管理员安全控制（防公网陌生人随意注册）</div>
+            <div class="ci-sub">关闭公开注册后，仅管理员可在此直接添加家庭或团队成员账号</div>
+          </div>
+          <label class="ios-toggle"><input id="adminAllowReg" type="checkbox" onchange="togglePublicReg(this.checked)" /><span class="tg-track"></span></label>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <input id="newMemberUser" type="text" class="f-ctrl" style="flex:1;min-width:110px;" placeholder="新账号用户名" />
+          <input id="newMemberName" type="text" class="f-ctrl" style="flex:1;min-width:100px;" placeholder="显示名称" />
+          <input id="newMemberPwd" type="password" class="f-ctrl" style="flex:1;min-width:110px;" placeholder="初始密码" />
+          <button type="button" class="btn-save" onclick="adminCreateUser()">创建账号</button>
+        </div>
+        <div id="adminUsersList" style="display:flex;flex-direction:column;gap:5px;max-height:130px;overflow-y:auto;"></div>
+      </div>
+
+      <div class="lm-foot">
+        <button type="button" class="btn-cancel" onclick="closeModal('accountModal')">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>

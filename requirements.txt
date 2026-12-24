@@ -1,0 +1,3 @@
+# 核心服务采用 100% Python 3.11+ 标准库构建，本地 Windows 与 Linux VPS 无需安装任何第三方依赖即可零配置秒启动！
+# 如需在本地/VPS 额外启用浏览器 VAPID Web Push 通道（iPhone Bark / 企微 / 飞书 / 钉钉 / Server酱 / SMTP 邮件无需此包），可选安装：
+# pywebpush>=2.0.0

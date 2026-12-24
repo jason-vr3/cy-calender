@@ -1,0 +1,12 @@
+services:
+  chrono-calendar:
+    build: .
+    container_name: chrono-calendar
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    environment:
+      - TZ=Asia/Shanghai
+      - CHRONO_DATA_DIR=/app/data
+    volumes:
+      - ./data:/app/data

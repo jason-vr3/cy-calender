@@ -1,0 +1,2261 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>行历 Chrono — 商务毛玻璃日程与随手记</title>
+  <style>
+    /* ==========================================================================
+       3 Selected Glass Templates — Engineered with High Tray-vs-Tile Contrast
+       Outer Panel = Cool Translucent Frosted Tray (沉稳磨砂底托)
+       Inner Daily / Item Cards = Elevated Crisp Luminous Tiles (高反差悬浮亮卡)
+       ========================================================================== */
+
+    /* 1. 冰川极昼 (Alpine Liquid Crystal — Cool Glacier Blue Tray + Pure Crystal White Tiles) */
+    :root, body[data-theme="alpine"] {
+      --bg-base: #c5d8ee;
+      --bg-gradient: linear-gradient(135deg, #c2d7ef 0%, #d5e4f5 48%, #bfd4ec 100%);
+      --orb-a: rgba(37, 99, 235, 0.46);
+      --orb-b: rgba(6, 182, 212, 0.42);
+      --orb-c: rgba(59, 130, 246, 0.36);
+      --ribbon-1: rgba(255, 255, 255, 0.88);
+      --ribbon-2: rgba(37, 99, 235, 0.34);
+      --ribbon-3: rgba(14, 165, 233, 0.30);
+
+      /* Outer Container Tray (Deeper Cool Ice-Blue Translucent Well) */
+      --tray-bg: linear-gradient(145deg, rgba(191, 212, 236, 0.52) 0%, rgba(173, 198, 228, 0.40) 100%);
+      --tray-topbar-bg: linear-gradient(135deg, rgba(235, 244, 255, 0.72) 0%, rgba(214, 229, 248, 0.58) 100%);
+      --tray-fresnel: linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.35) 45%, rgba(255, 255, 255, 0.82) 100%);
+      --tray-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.85),
+                     inset 0 2px 12px rgba(15, 38, 74, 0.06),
+                     0 18px 44px -12px rgba(15, 38, 74, 0.16);
+
+      /* Inner Daily Cards & List Items (Crisp Elevated White Crystal — High Contrast!) */
+      --tile-workday-bg: rgba(255, 255, 255, 0.92);
+      --tile-weekend-bg: rgba(237, 245, 255, 0.76);
+      --tile-other-bg: rgba(226, 236, 249, 0.30);
+      --tile-hover-bg: #ffffff;
+      --tile-today-bg: linear-gradient(145deg, #ffffff 0%, #e0f2fe 100%);
+      --tile-selected-bg: #ffffff;
+
+      --tile-border: rgba(15, 38, 74, 0.10);
+      --tile-weekend-border: rgba(15, 38, 74, 0.075);
+      --tile-other-border: rgba(15, 38, 74, 0.045);
+      --tile-shadow: inset 0 1px 0 #ffffff,
+                     0 3px 9px -2px rgba(15, 38, 74, 0.08),
+                     0 1px 2px rgba(15, 38, 74, 0.05);
+      --tile-hover-shadow: inset 0 1px 0 #ffffff,
+                           0 8px 18px -4px rgba(15, 38, 74, 0.13);
+
+      /* Controls & Popovers */
+      --capsule-well: rgba(15, 38, 74, 0.085);
+      --capsule-thumb: #ffffff;
+      --input-surface: rgba(255, 255, 255, 0.94);
+      --popover-bg: rgba(250, 253, 255, 0.95);
+      --spotlight-color: rgba(14, 165, 233, 0.10);
+
+      --text-1: #0b1324;
+      --text-2: #334155;
+      --text-3: #64748b;
+      --divider: rgba(15, 38, 74, 0.09);
+      --accent: #0284c7;
+      --accent-solid: linear-gradient(180deg, #0ea5e9 0%, #0284c7 100%);
+      --accent-fg: #ffffff;
+      --accent-glow: rgba(2, 132, 199, 0.24);
+    }
+
+    /* 2. 钛金浅灰 (macOS Titanium Frost — Brushed Silver-Slate Tray + Crisp Porcelain Tiles) */
+    body[data-theme="titanium"] {
+      --bg-base: #c8cfd9;
+      --bg-gradient: linear-gradient(140deg, #c5ccd6 0%, #d6dce5 50%, #c1c9d4 100%);
+      --orb-a: rgba(71, 85, 105, 0.36);
+      --orb-b: rgba(100, 116, 139, 0.32);
+      --orb-c: rgba(37, 99, 235, 0.22);
+      --ribbon-1: rgba(255, 255, 255, 0.78);
+      --ribbon-2: rgba(100, 116, 139, 0.28);
+      --ribbon-3: rgba(148, 163, 184, 0.26);
+
+      /* Outer Container Tray (Recessed Architectural Slate-Gray Well) */
+      --tray-bg: linear-gradient(145deg, rgba(188, 198, 212, 0.56) 0%, rgba(172, 183, 199, 0.46) 100%);
+      --tray-topbar-bg: linear-gradient(135deg, rgba(241, 244, 249, 0.78) 0%, rgba(224, 230, 239, 0.65) 100%);
+      --tray-fresnel: linear-gradient(135deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.32) 48%, rgba(255, 255, 255, 0.78) 100%);
+      --tray-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.82),
+                     inset 0 2px 12px rgba(15, 23, 42, 0.07),
+                     0 18px 42px -12px rgba(15, 23, 42, 0.16);
+
+      /* Inner Daily Cards (Sharp High-Contrast Matte-White Cards) */
+      --tile-workday-bg: rgba(255, 255, 255, 0.94);
+      --tile-weekend-bg: rgba(238, 241, 246, 0.78);
+      --tile-other-bg: rgba(226, 232, 240, 0.30);
+      --tile-hover-bg: #ffffff;
+      --tile-today-bg: linear-gradient(145deg, #ffffff 0%, #dbeafe 100%);
+      --tile-selected-bg: #ffffff;
+
+      --tile-border: rgba(15, 23, 42, 0.115);
+      --tile-weekend-border: rgba(15, 23, 42, 0.085);
+      --tile-other-border: rgba(15, 23, 42, 0.045);
+      --tile-shadow: inset 0 1px 0 #ffffff,
+                     0 3px 8px -2px rgba(15, 23, 42, 0.085),
+                     0 1px 2px rgba(15, 23, 42, 0.05);
+      --tile-hover-shadow: inset 0 1px 0 #ffffff,
+                           0 8px 18px -4px rgba(15, 23, 42, 0.14);
+
+      --capsule-well: rgba(15, 23, 42, 0.09);
+      --capsule-thumb: #ffffff;
+      --input-surface: rgba(255, 255, 255, 0.96);
+      --popover-bg: rgba(250, 251, 253, 0.96);
+      --spotlight-color: rgba(37, 99, 235, 0.08);
+
+      --text-1: #0f172a;
+      --text-2: #334155;
+      --text-3: #64748b;
+      --divider: rgba(15, 23, 42, 0.095);
+      --accent: #1d4ed8;
+      --accent-solid: linear-gradient(180deg, #2563eb 0%, #1d4ed8 100%);
+      --accent-fg: #ffffff;
+      --accent-glow: rgba(29, 78, 216, 0.22);
+    }
+
+    /* 3. 晨曦流光 (iOS Aurora Glass — V1 First-Version Pastel Aurora Tray + Luminous White Tiles) */
+    body[data-theme="aurora"] {
+      --bg-base: #d8e2f5;
+      --bg-gradient: linear-gradient(135deg, #c6e6fb 0%, #dfd2f7 48%, #fcd8e3 100%);
+      --orb-a: rgba(96, 195, 248, 0.58);
+      --orb-b: rgba(244, 134, 182, 0.50);
+      --orb-c: rgba(167, 139, 250, 0.48);
+      --ribbon-1: rgba(255, 255, 255, 0.85);
+      --ribbon-2: rgba(165, 180, 252, 0.46);
+      --ribbon-3: rgba(251, 207, 232, 0.48);
+
+      /* Outer Container Tray (Translucent Lavender-Aqua Aurora Glass Tray) */
+      --tray-bg: linear-gradient(145deg, rgba(214, 216, 242, 0.46) 0%, rgba(202, 220, 245, 0.36) 100%);
+      --tray-topbar-bg: linear-gradient(135deg, rgba(246, 244, 255, 0.72) 0%, rgba(235, 238, 252, 0.58) 100%);
+      --tray-fresnel: linear-gradient(135deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.36) 45%, rgba(255, 255, 255, 0.84) 100%);
+      --tray-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.88),
+                     inset 0 2px 12px rgba(49, 46, 129, 0.06),
+                     0 20px 48px -12px rgba(30, 41, 59, 0.15);
+
+      /* Inner Daily Cards (Luminous Frosted White Tiles Contrasting Over Aurora Tray) */
+      --tile-workday-bg: rgba(255, 255, 255, 0.90);
+      --tile-weekend-bg: rgba(248, 242, 253, 0.74);
+      --tile-other-bg: rgba(238, 236, 250, 0.28);
+      --tile-hover-bg: #ffffff;
+      --tile-today-bg: linear-gradient(145deg, #ffffff 0%, #e0e7ff 100%);
+      --tile-selected-bg: #ffffff;
+
+      --tile-border: rgba(30, 41, 59, 0.095);
+      --tile-weekend-border: rgba(88, 28, 135, 0.075);
+      --tile-other-border: rgba(30, 41, 59, 0.04);
+      --tile-shadow: inset 0 1px 0 #ffffff,
+                     0 3px 10px -2px rgba(30, 41, 59, 0.075),
+                     0 1px 2px rgba(30, 41, 59, 0.04);
+      --tile-hover-shadow: inset 0 1px 0 #ffffff,
+                           0 9px 20px -4px rgba(67, 56, 202, 0.14);
+
+      --capsule-well: rgba(30, 41, 59, 0.08);
+      --capsule-thumb: #ffffff;
+      --input-surface: rgba(255, 255, 255, 0.93);
+      --popover-bg: rgba(252, 250, 255, 0.95);
+      --spotlight-color: rgba(99, 102, 241, 0.10);
+
+      --text-1: #161823;
+      --text-2: #3f4458;
+      --text-3: #6e748a;
+      --divider: rgba(30, 41, 59, 0.085);
+      --accent: #007aff;
+      --accent-solid: linear-gradient(145deg, #007aff 0%, #5856d6 100%);
+      --accent-fg: #ffffff;
+      --accent-glow: rgba(0, 122, 255, 0.26);
+    }
+
+    /* Unified High-Legibility Semantic Event & Note Colors */
+    :root {
+      --cat-urgent-bg: #ffe4e6;   --cat-urgent-fg: #9f1239;   --cat-urgent-bar: #e11d48;
+      --cat-work-bg: #dbeafe;     --cat-work-fg: #1e40af;     --cat-work-bar: #2563eb;
+      --cat-personal-bg: #d1fae5; --cat-personal-fg: #065f46; --cat-personal-bar: #059669;
+      --cat-cycle-bg: #ede9fe;    --cat-cycle-fg: #5b21b6;    --cat-cycle-bar: #7c3aed;
+      --note-pill-bg: #fef3c7;    --note-pill-fg: #78350f;    --note-pill-border: rgba(217, 119, 6, 0.26);
+    }
+
+    /* ==========================================================================
+       Base Reset & Strict Single-Screen 100vh Viewport
+       ========================================================================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", sans-serif;
+      font-size: 13px;
+      color: var(--text-1);
+      background: var(--bg-gradient);
+      background-color: var(--bg-base);
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.45s ease, color 0.25s ease;
+    }
+
+    /* Underlying Optical Stage */
+    .optical-stage {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .caustic-orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(80px);
+      will-change: transform;
+      animation: drift 18s ease-in-out infinite alternate;
+      transition: background 0.5s ease;
+    }
+    .caustic-orb.o1 { width: 48vw; height: 48vw; max-width: 680px; max-height: 680px; top: -14%; left: -6%; background: var(--orb-a); }
+    .caustic-orb.o2 { width: 46vw; height: 46vw; max-width: 640px; max-height: 640px; bottom: -16%; right: -6%; background: var(--orb-b); animation-delay: -7s; }
+    .caustic-orb.o3 { width: 36vw; height: 36vw; max-width: 500px; max-height: 500px; top: 28%; left: 36%; background: var(--orb-c); animation-delay: -12s; }
+    @keyframes drift {
+      0%   { transform: translate3d(0, 0, 0) scale(1); }
+      100% { transform: translate3d(38px, 24px, 0) scale(1.08); }
+    }
+
+    .light-ribbons {
+      position: absolute;
+      inset: -5%;
+      width: 110%;
+      height: 110%;
+      filter: blur(16px);
+    }
+    .ribbon-path-1 { fill: none; stroke: var(--ribbon-1); stroke-width: 90; stroke-linecap: round; transition: stroke 0.5s ease; }
+    .ribbon-path-2 { fill: none; stroke: var(--ribbon-2); stroke-width: 72; stroke-linecap: round; transition: stroke 0.5s ease; }
+    .ribbon-path-3 { fill: none; stroke: var(--ribbon-3); stroke-width: 105; stroke-linecap: round; transition: stroke 0.5s ease; }
+
+    /* ==========================================================================
+       Outer Liquid Glass Tray (日历外层大底板 & 右侧外层底板)
+       ========================================================================== */
+    .liquid-tray {
+      position: relative;
+      background: var(--tray-bg);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      backdrop-filter: blur(28px) saturate(190%);
+      box-shadow: var(--tray-shadow);
+      border-radius: 22px;
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      transform: translateZ(0);
+    }
+    .liquid-tray::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.2px;
+      background: var(--tray-fresnel);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .liquid-capsule {
+      display: inline-flex;
+      align-items: center;
+      background: var(--capsule-well);
+      border-radius: 999px;
+      padding: 3px;
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.08), 0 1px 0 rgba(255, 255, 255, 0.65);
+    }
+
+    svg.ico {
+      width: 14.5px;
+      height: 14.5px;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      fill: none;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex-shrink: 0;
+    }
+
+    /* ==========================================================================
+       App Shell & Top Capsule Header
+       ========================================================================== */
+    .app-shell {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      max-width: 1620px;
+      margin: 0 auto;
+      padding: 10px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .topbar {
+      height: 50px;
+      padding: 0 14px;
+      border-radius: 999px;
+      background: var(--tray-topbar-bg);
+      -webkit-backdrop-filter: blur(28px) saturate(195%);
+      backdrop-filter: blur(28px) saturate(195%);
+      box-shadow: var(--tray-shadow);
+      border: 1px solid rgba(255, 255, 255, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+      z-index: 50;
+    }
+
+    .top-cluster {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-left: 3px;
+      padding-right: 4px;
+      user-select: none;
+    }
+    .glass-app-icon {
+      width: 31px;
+      height: 31px;
+      border-radius: 9px;
+      background: var(--accent-solid);
+      color: var(--accent-fg);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 750;
+      font-size: 13.5px;
+      font-variant-numeric: tabular-nums;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 4px 12px var(--accent-glow);
+    }
+    .brand-name {
+      font-size: 14.5px;
+      font-weight: 750;
+      letter-spacing: -0.2px;
+    }
+
+    .nav-circle {
+      border: none;
+      background: transparent;
+      color: var(--text-1);
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .nav-circle:hover { background: rgba(255, 255, 255, 0.7); }
+    .period-text {
+      font-size: 13px;
+      font-weight: 700;
+      min-width: 98px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    .capsule-action {
+      border: none;
+      background: var(--capsule-thumb);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4.5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.10);
+      transition: all 0.15s ease;
+    }
+    .capsule-action:hover {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .seg-pill {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 650;
+      padding: 4.5px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      white-space: nowrap;
+    }
+    .seg-pill.active {
+      background: var(--capsule-thumb);
+      color: var(--text-1);
+      box-shadow: 0 1px 5px rgba(15, 23, 42, 0.12);
+    }
+
+    /* Direct Main-Page Search Capsule */
+    .search-host {
+      position: relative;
+      flex: 1;
+      max-width: 310px;
+      min-width: 175px;
+    }
+    .search-capsule {
+      height: 34px;
+      border-radius: 999px;
+      background: var(--input-surface);
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid var(--tile-border);
+      box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+      transition: all 0.18s ease;
+    }
+    .search-capsule:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+      background: #ffffff;
+    }
+    .search-capsule svg { color: var(--text-3); }
+    .search-field {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-1);
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+      min-width: 0;
+    }
+    .search-field::placeholder { color: var(--text-3); }
+    .kbd-tag {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--text-3);
+      padding: 1.5px 6px;
+      border-radius: 999px;
+      background: var(--capsule-well);
+      user-select: none;
+    }
+    .clear-x {
+      border: none;
+      background: transparent;
+      color: var(--text-2);
+      cursor: pointer;
+      font-size: 12px;
+      display: none;
+    }
+
+    /* Search Dropdown */
+    .search-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      width: 380px;
+      max-width: 90vw;
+      background: var(--popover-bg);
+      -webkit-backdrop-filter: blur(32px) saturate(195%);
+      backdrop-filter: blur(32px) saturate(195%);
+      border: 1px solid rgba(255, 255, 255, 0.85);
+      border-radius: 18px;
+      box-shadow: 0 22px 54px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
+      padding: 11px;
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 300;
+    }
+    .search-popover.open { display: flex; }
+    .s-filter-row { display: flex; gap: 5px; }
+    .s-pill {
+      border: 1px solid var(--divider);
+      background: #ffffff;
+      color: var(--text-2);
+      font-size: 11px;
+      font-weight: 650;
+      padding: 3px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .s-pill.active {
+      background: var(--accent-solid);
+      color: var(--accent-fg);
+      border-color: transparent;
+    }
+    .s-list {
+      max-height: 310px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .s-item {
+      padding: 7px 10px;
+      border-radius: 11px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      transition: background 0.14s;
+    }
+    .s-item:hover { background: var(--capsule-well); }
+    .s-item-title { font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .s-item-sub { font-size: 11px; color: var(--text-3); margin-top: 1px; }
+
+    /* Top Right Buttons */
+    .glass-pill-btn {
+      height: 33px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1px solid var(--tile-border);
+      background: var(--tile-workday-bg);
+      color: var(--text-1);
+      font-size: 12px;
+      font-weight: 650;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      box-shadow: var(--tile-shadow);
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .glass-pill-btn:hover {
+      background: #ffffff;
+      transform: translateY(-0.5px);
+    }
+    .glass-pill-btn.accent-lens {
+      background: var(--accent-solid);
+      color: var(--accent-fg);
+      border-color: transparent;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.45), 0 4px 12px var(--accent-glow);
+    }
+    .avatar-orb {
+      width: 33px;
+      height: 33px;
+      border-radius: 50%;
+      border: 1px solid var(--tile-border);
+      background: #ffffff;
+      color: var(--accent);
+      font-weight: 750;
+      font-size: 12.5px;
+      cursor: pointer;
+      box-shadow: var(--tile-shadow);
+    }
+
+    /* ==========================================================================
+       Main Dual-Column Single-Screen Workspace
+       ========================================================================== */
+    .workspace {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.76fr) minmax(325px, 0.88fr);
+      gap: 11px;
+    }
+
+    /* Left Calendar Outer Tray */
+    .calendar-stage {
+      padding: 11px 13px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .weekday-row {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 7px;
+      padding: 1px 2px 3px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-2);
+      flex-shrink: 0;
+    }
+    .weekday-row div { padding-left: 7px; }
+    .weekday-row .wk-end { color: #dc2626; opacity: 0.82; }
+
+    .matrix-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      grid-auto-rows: minmax(0, 1fr);
+      gap: 7px;
+    }
+
+    /* ==========================================================================
+       Daily Date Card (每日卡片) — Crisp Figure-Ground Contrast Against Outer Tray!
+       ========================================================================== */
+    .day-tile {
+      position: relative;
+      border-radius: 14px;
+      background: var(--tile-workday-bg);
+      border: 1px solid var(--tile-border);
+      box-shadow: var(--tile-shadow);
+      padding: 6px 7.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 3.5px;
+      min-height: 0;
+      cursor: pointer;
+      user-select: none;
+      overflow: hidden;
+      transition: background 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+    /* Subtle Weekend Tint so Mon-Fri vs Sat-Sun Contrast Naturally */
+    .day-tile.is-weekend {
+      background: var(--tile-weekend-bg);
+      border-color: var(--tile-weekend-border);
+    }
+    /* Other-Month Recessed Tiles — Clear Visual Step-Back into the Tray */
+    .day-tile.other-month {
+      background: var(--tile-other-bg);
+      border: 1px dashed var(--tile-other-border);
+      box-shadow: none;
+    }
+    .day-tile.other-month .tile-num,
+    .day-tile.other-month .tile-lunar {
+      opacity: 0.46;
+    }
+    .day-tile.other-month .tile-stream {
+      opacity: 0.55;
+    }
+
+    /* Pointer Specular Sheen */
+    .day-tile::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(170px circle at var(--mx, -300px) var(--my, -300px), var(--spotlight-color), transparent 70%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .day-tile:hover {
+      background: var(--tile-hover-bg);
+      transform: translateY(-1.5px);
+      box-shadow: var(--tile-hover-shadow);
+      border-color: rgba(15, 23, 42, 0.18);
+    }
+
+    /* Today Highlight Card */
+    .day-tile.is-today {
+      background: var(--tile-today-bg);
+      border-color: var(--accent);
+    }
+
+    /* Selected Date Card — Crisp Bold Ring & Elevation */
+    .day-tile.selected {
+      background: var(--tile-selected-bg);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent), 0 10px 22px -4px var(--accent-glow);
+      z-index: 4;
+    }
+
+    .tile-head {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .tile-num-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tile-num {
+      font-size: 13.5px;
+      font-weight: 750;
+      width: 23px;
+      height: 23px;
+      border-radius: 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-1);
+    }
+    .day-tile.is-weekend:not(.is-today) .tile-num {
+      color: #475569;
+    }
+    .day-tile.is-today .tile-num {
+      background: var(--accent-solid);
+      color: var(--accent-fg);
+      border-radius: 999px;
+      box-shadow: 0 2px 7px var(--accent-glow);
+    }
+    .today-micro {
+      font-size: 9.5px;
+      font-weight: 750;
+      color: var(--accent);
+      letter-spacing: 0.2px;
+    }
+
+    .hol-badge {
+      font-size: 9.5px;
+      font-weight: 750;
+      padding: 0.5px 4.5px;
+      border-radius: 5px;
+      line-height: 1.3;
+    }
+    .hol-rest { background: var(--cat-personal-bg); color: var(--cat-personal-fg); }
+    .hol-work { background: var(--cat-urgent-bg); color: var(--cat-urgent-fg); }
+
+    .tile-lunar {
+      font-size: 10.5px;
+      font-weight: 550;
+      color: var(--text-3);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tile-lunar.fest {
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* Internal Scroll Stream inside Each Daily Card */
+    .tile-stream {
+      position: relative;
+      z-index: 3;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding-right: 1px;
+    }
+    .tile-stream::-webkit-scrollbar { width: 3px; }
+    .tile-stream::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
+    .day-tile:hover .tile-stream::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.35); }
+
+    /* High-Contrast Plan & Note Pills inside Daily Card */
+    .t-chip {
+      font-size: 10.5px;
+      line-height: 1.35;
+      padding: 2px 5.5px;
+      border-radius: 5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .t-chip.cat-urgent   { background: var(--cat-urgent-bg);   color: var(--cat-urgent-fg);   border-left: 2.5px solid var(--cat-urgent-bar); }
+    .t-chip.cat-work     { background: var(--cat-work-bg);     color: var(--cat-work-fg);     border-left: 2.5px solid var(--cat-work-bar); }
+    .t-chip.cat-personal { background: var(--cat-personal-bg); color: var(--cat-personal-fg); border-left: 2.5px solid var(--cat-personal-bar); }
+    .t-chip.cat-cycle    { background: var(--cat-cycle-bg);    color: var(--cat-cycle-fg);    border-left: 2.5px solid var(--cat-cycle-bar); }
+    .t-chip.done {
+      opacity: 0.45;
+      text-decoration: line-through;
+    }
+
+    .t-note {
+      font-size: 10.5px;
+      line-height: 1.35;
+      padding: 2px 5.5px;
+      border-radius: 5px;
+      background: var(--note-pill-bg);
+      color: var(--note-pill-fg);
+      border: 1px solid var(--note-pill-border);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 550;
+      flex-shrink: 0;
+    }
+
+    /* ==========================================================================
+       Right Column: Stacked Outer Trays + Crisp White Inner Item Cards
+       ========================================================================== */
+    .side-stack {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .side-glass-card {
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .side-glass-card.plans-box { flex: 1.18; }
+    .side-glass-card.notes-box { flex: 0.82; }
+
+    .sc-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      z-index: 3;
+    }
+    .sc-title-group {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      min-width: 0;
+    }
+    .sc-title {
+      font-size: 14.5px;
+      font-weight: 750;
+      letter-spacing: -0.2px;
+    }
+    .sc-date {
+      font-size: 11.5px;
+      font-weight: 550;
+      color: var(--text-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .badge-count {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.82);
+      color: var(--text-2);
+      border: 1px solid var(--tile-border);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Crisp White Inline Composer Box */
+    .inline-composer {
+      position: relative;
+      z-index: 3;
+      background: var(--input-surface);
+      border: 1px solid var(--tile-border);
+      border-radius: 13px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+      box-shadow: var(--tile-shadow);
+    }
+    .inline-composer:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2.5px var(--accent-glow);
+    }
+    .ic-top { display: flex; align-items: center; gap: 6px; }
+    .ic-input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-1);
+      font-size: 12.5px;
+      font-family: inherit;
+      outline: none;
+      min-width: 0;
+    }
+    .ic-input::placeholder { color: var(--text-3); }
+    .ic-btn {
+      border: none;
+      background: var(--accent-solid);
+      color: var(--accent-fg);
+      font-size: 11.5px;
+      font-weight: 650;
+      padding: 4.5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: inset 0 1px 0.5px rgba(255,255,255,0.45);
+      flex-shrink: 0;
+    }
+    .ic-btn:hover { filter: brightness(1.06); }
+
+    .ic-tools {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-top: 5px;
+      border-top: 1px solid var(--divider);
+    }
+    .ic-selects { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .glass-mini-ctrl {
+      border: 1px solid var(--divider);
+      background: #f8fafc;
+      color: var(--text-2);
+      font-size: 11px;
+      font-weight: 550;
+      font-family: inherit;
+      padding: 2px 7px;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .dot-group { display: inline-flex; align-items: center; gap: 5px; }
+    .cat-orb {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+    .cat-orb.active {
+      transform: scale(1.22);
+      outline: 1.5px solid var(--text-1);
+      outline-offset: 1.5px;
+    }
+
+    /* Right Lists */
+    .sc-list {
+      position: relative;
+      z-index: 3;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-right: 2px;
+    }
+    .sc-list::-webkit-scrollbar { width: 4px; }
+    .sc-list::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.28);
+      border-radius: 99px;
+    }
+
+    .plan-glass-row {
+      background: var(--tile-workday-bg);
+      border: 1px solid var(--tile-border);
+      border-radius: 12px;
+      padding: 8.5px 10px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      box-shadow: var(--tile-shadow);
+      transition: all 0.15s ease;
+    }
+    .plan-glass-row:hover {
+      background: #ffffff;
+      box-shadow: var(--tile-hover-shadow);
+    }
+    .plan-glass-row.done { opacity: 0.54; }
+
+    .check-orb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 1.7px solid #94a3b8;
+      background: #ffffff;
+      cursor: pointer;
+      margin-top: 1px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #ffffff;
+      transition: all 0.15s ease;
+    }
+    .check-orb:hover { border-color: var(--accent); }
+    .plan-glass-row.done .check-orb {
+      background: var(--accent-solid);
+      border-color: transparent;
+    }
+
+    .pr-body { flex: 1; min-width: 0; cursor: pointer; }
+    .pr-top { display: flex; align-items: center; gap: 6px; }
+    .pr-bar { width: 3.5px; height: 13px; border-radius: 2px; flex-shrink: 0; }
+    .pr-title { font-size: 12.5px; font-weight: 650; line-height: 1.36; word-break: break-word; }
+    .plan-glass-row.done .pr-title { text-decoration: line-through; }
+
+    .pr-meta {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 3px;
+      font-size: 11px;
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
+    }
+    .pr-remind { color: var(--accent); font-weight: 650; }
+
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      opacity: 0;
+      transition: opacity 0.14s;
+    }
+    .plan-glass-row:hover .row-actions, .note-glass-row:hover .row-actions { opacity: 1; }
+    .mini-icon-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-3);
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .mini-icon-btn:hover { background: var(--capsule-well); color: var(--text-1); }
+
+    .note-glass-row {
+      background: var(--tile-workday-bg);
+      border: 1px solid var(--tile-border);
+      border-left: 3px solid #f59e0b;
+      border-radius: 12px;
+      padding: 8px 10px;
+      box-shadow: var(--tile-shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: all 0.15s ease;
+    }
+    .note-glass-row:hover {
+      background: #ffffff;
+      box-shadow: var(--tile-hover-shadow);
+    }
+    .nr-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text-3);
+      font-variant-numeric: tabular-nums;
+    }
+    .nr-content {
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--text-1);
+      white-space: pre-wrap;
+      word-break: break-word;
+      outline: none;
+      border-radius: 6px;
+    }
+    .nr-content:focus {
+      background: #f8fafc;
+      padding: 3px 6px;
+      box-shadow: 0 0 0 1.5px var(--accent);
+    }
+
+    .empty-state {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 550;
+      color: var(--text-3);
+      padding: 14px 0;
+    }
+
+    /* ==========================================================================
+       Right-Click Context Menu & Modals
+       ========================================================================== */
+    .liquid-ctx-menu {
+      position: fixed;
+      z-index: 2000;
+      min-width: 202px;
+      padding: 6px;
+      border-radius: 16px;
+      background: var(--popover-bg);
+      -webkit-backdrop-filter: blur(32px) saturate(195%);
+      backdrop-filter: blur(32px) saturate(195%);
+      border: 1px solid rgba(255, 255, 255, 0.88);
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.20), 0 2px 6px rgba(15, 23, 42, 0.08);
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      animation: lensPop 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .liquid-ctx-menu.open { display: flex; }
+    @keyframes lensPop {
+      from { opacity: 0; transform: scale(0.94); }
+      to   { opacity: 1; transform: scale(1); }
+    }
+    .ctx-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-3);
+      padding: 5px 10px 6px;
+      border-bottom: 1px solid var(--divider);
+      margin-bottom: 2px;
+    }
+    .ctx-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-1);
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+      padding: 7px 10px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      width: 100%;
+      text-align: left;
+    }
+    .ctx-btn:hover {
+      background: var(--accent-solid);
+      color: var(--accent-fg);
+    }
+    .ctx-sep { height: 1px; background: var(--divider); margin: 3px 6px; }
+
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1800;
+      background: rgba(15, 23, 42, 0.28);
+      -webkit-backdrop-filter: blur(7px);
+      backdrop-filter: blur(7px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-overlay.open { display: flex; }
+
+    .liquid-modal {
+      width: min(430px, 100%);
+      border-radius: 22px;
+      background: var(--popover-bg);
+      -webkit-backdrop-filter: blur(34px) saturate(195%);
+      backdrop-filter: blur(34px) saturate(195%);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 26px 64px rgba(15, 23, 42, 0.22);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+      animation: lensPop 0.16s ease;
+    }
+    .liquid-modal.wide { width: min(520px, 100%); }
+
+    .lm-head { display: flex; align-items: center; justify-content: space-between; }
+    .lm-head h3 { font-size: 15.5px; font-weight: 750; }
+
+    .f-group { display: flex; flex-direction: column; gap: 5px; }
+    .f-lbl { font-size: 11.5px; font-weight: 650; color: var(--text-2); }
+    .f-ctrl {
+      width: 100%;
+      border: 1px solid var(--tile-border);
+      background: #ffffff;
+      color: var(--text-1);
+      border-radius: 11px;
+      padding: 8.5px 12px;
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+    }
+    .f-ctrl:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+    textarea.f-ctrl { min-height: 86px; resize: vertical; line-height: 1.5; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .lm-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+    .btn-cancel {
+      border: 1px solid var(--tile-border);
+      background: #ffffff;
+      color: var(--text-2);
+      font-size: 12.5px;
+      font-weight: 650;
+      padding: 7px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .btn-save {
+      border: none;
+      background: var(--accent-solid);
+      color: var(--accent-fg);
+      font-size: 12.5px;
+      font-weight: 650;
+      padding: 7px 18px;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px var(--accent-glow);
+    }
+
+    .channel-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 13px;
+      border-radius: 13px;
+      background: #ffffff;
+      border: 1px solid var(--tile-border);
+    }
+    .ci-title { font-size: 13px; font-weight: 700; }
+    .ci-sub { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
+
+    .ios-toggle { position: relative; width: 40px; height: 23px; flex-shrink: 0; }
+    .ios-toggle input { opacity: 0; width: 0; height: 0; }
+    .tg-track {
+      position: absolute; inset: 0;
+      background: #cbd5e1;
+      border-radius: 999px; cursor: pointer; transition: 0.22s;
+    }
+    .tg-track::before {
+      content: ""; position: absolute;
+      width: 19px; height: 19px; left: 2px; top: 2px;
+      background: #fff; border-radius: 50%;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+      transition: 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .ios-toggle input:checked + .tg-track { background: #10b981; }
+    .ios-toggle input:checked + .tg-track::before { transform: translateX(17px); }
+
+    /* Dynamic Island & iPhone Toast */
+    .liquid-island {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translate(-50%, -150%);
+      z-index: 2100;
+      width: min(440px, calc(100vw - 24px));
+      padding: 11px 15px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      backdrop-filter: blur(28px) saturate(190%);
+      color: #f8fafc;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.32), 0 22px 50px rgba(15, 23, 42, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .liquid-island.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+
+    .iphone-glass-toast {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 2100;
+      width: 312px;
+      padding: 13px 15px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.88);
+      -webkit-backdrop-filter: blur(28px) saturate(190%);
+      backdrop-filter: blur(28px) saturate(190%);
+      color: #0f172a;
+      border: 1px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 22px 52px rgba(15, 23, 42, 0.24);
+      transform: translateY(135%);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .iphone-glass-toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+
+    .toast-pill {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translate(-50%, 20px);
+      background: rgba(15, 23, 42, 0.88);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 16px;
+      border-radius: 999px;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      z-index: 2200;
+    }
+    .toast-pill.show { opacity: 1; transform: translate(-50%, 0); }
+
+    .period-host { position: relative; }
+    .period-trigger-btn {
+      border: none; background: transparent; color: var(--text-1); font-family: inherit;
+      font-size: 13px; font-weight: 700; min-width: 112px; padding: 4px 8px; border-radius: 999px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      cursor: pointer; font-variant-numeric: tabular-nums; transition: background 0.15s, color 0.15s;
+    }
+    .period-trigger-btn:hover, .period-trigger-btn.open { background: rgba(255,255,255,0.85); color: var(--accent); }
+    .ym-popover {
+      position: absolute; top: calc(100% + 9px); left: 0; width: 404px; max-width: calc(100vw - 24px);
+      background: var(--popover-bg); -webkit-backdrop-filter: blur(34px) saturate(195%); backdrop-filter: blur(34px) saturate(195%);
+      border: 1px solid rgba(255,255,255,0.9); border-radius: 20px;
+      box-shadow: 0 24px 56px rgba(15,23,42,0.22); padding: 13px;
+      display: none; grid-template-columns: 156px 1fr; gap: 13px; z-index: 350;
+    }
+    .ym-popover.open { display: grid; }
+    .ym-left { display: flex; flex-direction: column; gap: 9px; padding-right: 12px; border-right: 1px solid var(--divider); }
+    .ym-year-bar { display: flex; align-items: center; justify-content: space-between; background: var(--capsule-well); border-radius: 999px; padding: 2px 4px; }
+    .ym-months-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; flex: 1; }
+    .ym-month-btn {
+      border: 1px solid transparent; background: rgba(255,255,255,0.65); color: var(--text-1);
+      font-family: inherit; font-size: 12px; font-weight: 650; padding: 7px 2px; border-radius: 9px; cursor: pointer;
+    }
+    .ym-month-btn:hover { background: #fff; border-color: var(--tile-border); }
+    .ym-month-btn.active { background: var(--accent-solid); color: var(--accent-fg); }
+    .ym-right { display: flex; flex-direction: column; gap: 6px; }
+    .ym-mini-wk { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 10.5px; font-weight: 700; color: var(--text-3); }
+    .ym-mini-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+    .ym-day-btn {
+      border: none; background: transparent; color: var(--text-1); font-family: inherit;
+      font-size: 11.5px; font-weight: 650; height: 27px; border-radius: 8px; cursor: pointer;
+    }
+    .ym-day-btn:hover { background: var(--capsule-well); }
+    .ym-day-btn.muted { opacity: 0.32; }
+    .ym-day-btn.is-sel { background: var(--accent-solid); color: var(--accent-fg); }
+
+    @media (max-width: 1020px) {
+      html, body { height: auto; overflow-y: auto; }
+      .app-shell { height: auto; }
+      .topbar { height: auto; border-radius: 20px; padding: 10px 12px; flex-wrap: wrap; }
+      .workspace { grid-template-columns: 1fr; }
+      .day-tile { min-height: 78px; }
+      .side-glass-card { max-height: 360px; }
+    }
+  </style>
+</head>
+<body data-theme="aurora">
+
+  <!-- Background Light Field -->
+  <div class="optical-stage" aria-hidden="true">
+    <div class="caustic-orb o1"></div>
+    <div class="caustic-orb o2"></div>
+    <div class="caustic-orb o3"></div>
+    <svg class="light-ribbons" viewBox="0 0 1600 900" preserveAspectRatio="none">
+      <path class="ribbon-path-1" d="M-120,760 C320,580 520,160 980,260 C1320,330 1460,120 1720,60" />
+      <path class="ribbon-path-2" d="M-100,240 C280,420 680,690 1120,520 C1390,415 1520,580 1720,690" />
+      <path class="ribbon-path-3" d="M180,960 C480,650 840,460 1340,740" />
+    </svg>
+  </div>
+
+  <!-- Desktop Dynamic Island Notification -->
+  <div id="liquidIsland" class="liquid-island">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+      <div style="width:32px;height:32px;border-radius:50%;background:var(--accent-solid);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+        <svg class="ico" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      </div>
+      <div style="min-width:0;">
+        <div id="islandTitle" style="font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">16:30 新版本架构评审会</div>
+        <div style="font-size:11px;color:rgba(248,250,252,0.7);">自动提醒 · 已同步推送至 iPhone</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:6px;flex-shrink:0;">
+      <button onclick="completeIslandPlan()" style="border:none;padding:5px 11px;border-radius:999px;background:#10b981;color:#fff;font-size:11.5px;font-weight:700;cursor:pointer;">完成</button>
+      <button onclick="hideIsland('已延后 10 分钟')" style="border:none;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,0.16);color:#fff;font-size:11.5px;font-weight:600;cursor:pointer;">延后</button>
+    </div>
+  </div>
+
+  <!-- iPhone Lock Screen Notification Preview -->
+  <div id="iphoneToast" class="iphone-glass-toast">
+    <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#64748b;margin-bottom:5px;font-weight:700;">
+      <span>iPhone 锁屏推送 (Bark / APNs)</span>
+      <span style="cursor:pointer" onclick="document.getElementById('iphoneToast').classList.remove('show')">关闭</span>
+    </div>
+    <div id="ipTitle" style="font-size:13px;font-weight:750;margin-bottom:2px;">日程提醒 · 16:30</div>
+    <div id="ipBody" style="font-size:12px;color:#334155;line-height:1.4;">新版本架构与部署方案评审</div>
+  </div>
+
+  <div id="toastPill" class="toast-pill"></div>
+
+  <!-- Right-Click Context Menu -->
+  <div id="ctxMenu" class="liquid-ctx-menu">
+    <div id="ctxDateLabel" class="ctx-title">12月23日 周三</div>
+    <button class="ctx-btn" onclick="openQuickModal('plan')">
+      <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+      添加工作计划
+    </button>
+    <button class="ctx-btn" onclick="openQuickModal('note')">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      添加随手记
+    </button>
+    <div class="ctx-sep"></div>
+    <button class="ctx-btn" onclick="ctxMarkAllDone()">
+      <svg class="ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>
+      当日计划全部完成
+    </button>
+    <button class="ctx-btn" onclick="ctxCopyDay()">
+      <svg class="ico" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+      复制当日日程摘要
+    </button>
+  </div>
+
+  <!-- Single-Screen Shell -->
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="top-cluster">
+        <div class="brand">
+          <span class="glass-app-icon" id="brandDayNum">23</span>
+          <span class="brand-name">行历</span>
+        </div>
+
+        <div class="period-host" id="periodHost">
+          <div class="liquid-capsule">
+            <button class="nav-circle" onclick="shiftPeriod(-1)" title="上一页">
+              <svg class="ico" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <button class="period-trigger-btn" id="periodTriggerBtn" onclick="toggleYmPopover()" title="点击选择年月与日期">
+              <span id="periodLabel">2026年 12月</span>
+              <span style="font-size:10px;opacity:0.65">▾</span>
+            </button>
+            <button class="nav-circle" onclick="shiftPeriod(1)" title="下一页">
+              <svg class="ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+            <button class="capsule-action" onclick="goToday()">今天</button>
+          </div>
+          <div id="ymPopover" class="ym-popover">
+            <div class="ym-left">
+              <div class="ym-year-bar">
+                <button class="nav-circle" onclick="shiftPickerYear(-1)">‹</button>
+                <span id="ymYearLabel" style="font-size:13px;font-weight:750;cursor:pointer" onclick="promptYearJump()">2026年</span>
+                <button class="nav-circle" onclick="shiftPickerYear(1)">›</button>
+              </div>
+              <div id="ymMonthsGrid" class="ym-months-grid"></div>
+            </div>
+            <div class="ym-right">
+              <div style="display:flex;justify-content:space-between;font-size:11.5px;font-weight:700;color:var(--text-2);padding:0 3px;">
+                <span id="ymMiniTitle">2026年 12月</span>
+                <span style="color:var(--accent);cursor:pointer" onclick="goToday();closeYmPopover()">回到今天</span>
+              </div>
+              <div class="ym-mini-wk"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+              <div id="ymMiniDays" class="ym-mini-days"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="liquid-capsule">
+          <button class="seg-pill active" id="btnMonth" onclick="setView('month')">月视图</button>
+          <button class="seg-pill" id="btnWeek" onclick="setView('week')">周视图</button>
+        </div>
+      </div>
+
+      <!-- Direct Main-Page Search Bar -->
+      <div class="search-host" id="searchHost">
+        <div class="search-capsule">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="searchInput" type="text" class="search-field" placeholder="搜索计划或随手记..."
+                 onfocus="openSearch()" oninput="onSearchType()" />
+          <button id="searchClear" class="clear-x" onclick="clearSearch()">✕</button>
+          <span id="searchKbd" class="kbd-tag">Ctrl K</span>
+        </div>
+
+        <div id="searchPopover" class="search-popover">
+          <div class="s-filter-row">
+            <button class="s-pill active" onclick="setScope('all', this)">全部</button>
+            <button class="s-pill" onclick="setScope('todo', this)">未完成</button>
+            <button class="s-pill" onclick="setScope('plan', this)">工作计划</button>
+            <button class="s-pill" onclick="setScope('note', this)">随手记</button>
+          </div>
+          <div id="searchResults" class="s-list"></div>
+        </div>
+      </div>
+
+      <!-- 3 Retained Themes & Utilities -->
+      <div class="top-cluster">
+        <div class="liquid-capsule" title="切换视觉主题">
+          <button class="seg-pill active" onclick="applyTheme('aurora', this)">晨曦流光</button>
+          <button class="seg-pill" onclick="applyTheme('alpine', this)">冰川极昼</button>
+          <button class="seg-pill" onclick="applyTheme('titanium', this)">钛金浅灰</button>
+        </div>
+
+        <button class="glass-pill-btn accent-lens" onclick="triggerReminder()">
+          <svg class="ico" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          提醒测试
+        </button>
+
+        <button class="glass-pill-btn" onclick="openModal('settingsModal')" title="推送设置">
+          <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        </button>
+
+        <button class="avatar-orb" onclick="openModal('accountModal')" title="账号空间">林</button>
+      </div>
+    </header>
+
+    <!-- Main Single-Screen Dual-Pane -->
+    <main class="workspace">
+      <!-- Left: Outer Frosted Calendar Tray + High-Contrast Elevated Daily Cards -->
+      <section class="calendar-stage liquid-tray" id="calendarStage">
+        <div class="weekday-row">
+          <div>周一</div>
+          <div>周二</div>
+          <div>周三</div>
+          <div>周四</div>
+          <div>周五</div>
+          <div class="wk-end">周六</div>
+          <div class="wk-end">周日</div>
+        </div>
+        <div id="matrixGrid" class="matrix-grid"></div>
+      </section>
+
+      <!-- Right: Two Stacked Trays ("工作计划" + "随手记") -->
+      <aside class="side-stack">
+        <section class="side-glass-card plans-box liquid-tray">
+          <div class="sc-header">
+            <div class="sc-title-group">
+              <span class="sc-title">工作计划</span>
+              <span class="sc-date" id="activeDateLabel">12月23日 周三 · 冬月十五</span>
+            </div>
+            <span class="badge-count" id="planRatio">1 / 3</span>
+          </div>
+
+          <div class="inline-composer">
+            <div class="ic-top">
+              <input id="quickPlanInput" type="text" class="ic-input" placeholder="输入工作计划，回车添加..."
+                     onkeydown="if(event.key==='Enter') addQuickPlan()" />
+              <button class="ic-btn" onclick="addQuickPlan()">添加</button>
+            </div>
+            <div class="ic-tools">
+              <div class="ic-selects">
+                <input id="quickPlanTime" type="time" class="glass-mini-ctrl" value="15:00" />
+                <select id="quickPlanRemind" class="glass-mini-ctrl">
+                  <option value="提前15分钟">提前15分</option>
+                  <option value="准点">准点提醒</option>
+                  <option value="提前30分钟">提前30分</option>
+                  <option value="提前1小时">提前1小时</option>
+                  <option value="">不提醒</option>
+                </select>
+                <select id="quickPlanRepeat" class="glass-mini-ctrl">
+                  <option value="">单次</option>
+                  <option value="每天">每天</option>
+                  <option value="工作日">工作日</option>
+                  <option value="每周">每周</option>
+                  <option value="每月">每月</option>
+                </select>
+              </div>
+              <div class="dot-group">
+                <button class="cat-orb active" style="background:var(--cat-work-bar)" onclick="selectCat('work', this)" title="日常工作"></button>
+                <button class="cat-orb" style="background:var(--cat-urgent-bar)" onclick="selectCat('urgent', this)" title="重要紧急"></button>
+                <button class="cat-orb" style="background:var(--cat-personal-bar)" onclick="selectCat('personal', this)" title="个人事务"></button>
+                <button class="cat-orb" style="background:var(--cat-cycle-bar)" onclick="selectCat('cycle', this)" title="周期例项"></button>
+              </div>
+            </div>
+          </div>
+
+          <div id="plansContainer" class="sc-list"></div>
+        </section>
+
+        <section class="side-glass-card notes-box liquid-tray">
+          <div class="sc-header">
+            <div class="sc-title-group">
+              <span class="sc-title">随手记</span>
+            </div>
+            <span class="badge-count" id="notesTotal">2</span>
+          </div>
+
+          <div class="inline-composer" style="padding:6px 9px;">
+            <div class="ic-top">
+              <input id="quickNoteInput" type="text" class="ic-input" placeholder="输入纪要或备忘，回车保存..."
+                     onkeydown="if(event.key==='Enter') addQuickNote()" />
+              <button class="ic-btn" onclick="addQuickNote()">记录</button>
+            </div>
+          </div>
+
+          <div id="notesContainer" class="sc-list"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Right-Click Create / Edit Plan & Note Modal -->
+  <div id="quickModal" class="modal-overlay" onclick="if(event.target===this) closeModal('quickModal')">
+    <div class="liquid-modal">
+      <div class="lm-head">
+        <h3 id="qmTitle">新建工作计划</h3>
+        <button class="nav-circle" onclick="closeModal('quickModal')">✕</button>
+      </div>
+
+      <div id="qmPlanBox" style="display:flex;flex-direction:column;gap:11px;">
+        <div class="f-group">
+          <label class="f-lbl">计划事项</label>
+          <input id="mPlanTitle" type="text" class="f-ctrl" placeholder="输入工作计划内容..." onkeydown="if(event.key==='Enter') saveModal()" />
+        </div>
+        <div class="grid-2">
+          <div class="f-group">
+            <label class="f-lbl">日期</label>
+            <input id="mPlanDate" type="date" class="f-ctrl" />
+          </div>
+          <div class="f-group">
+            <label class="f-lbl">时间</label>
+            <input id="mPlanTime" type="time" class="f-ctrl" value="14:30" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="f-group">
+            <label class="f-lbl">主动提醒</label>
+            <select id="mPlanRemind" class="f-ctrl">
+              <option value="提前15分钟">提前 15 分钟</option>
+              <option value="准点">准点提醒</option>
+              <option value="提前30分钟">提前 30 分钟</option>
+              <option value="提前1小时">提前 1 小时</option>
+              <option value="">不提醒</option>
+            </select>
+          </div>
+          <div class="f-group">
+            <label class="f-lbl">分类与周期</label>
+            <div style="display:flex;gap:6px;">
+              <select id="mPlanCat" class="f-ctrl">
+                <option value="work">工作</option>
+                <option value="urgent">紧急</option>
+                <option value="personal">个人</option>
+                <option value="cycle">周期</option>
+              </select>
+              <select id="mPlanRepeat" class="f-ctrl">
+                <option value="">单次</option>
+                <option value="每天">每天</option>
+                <option value="工作日">工作日</option>
+                <option value="每周">每周</option>
+                <option value="每月">每月</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="qmNoteBox" style="display:none;flex-direction:column;gap:11px;">
+        <div class="f-group">
+          <label class="f-lbl">日期</label>
+          <input id="mNoteDate" type="date" class="f-ctrl" />
+        </div>
+        <div class="f-group">
+          <label class="f-lbl">随手记内容（Ctrl + Enter 保存）</label>
+          <textarea id="mNoteText" class="f-ctrl" placeholder="输入会议纪要或备忘..."
+                    onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter') saveModal()"></textarea>
+        </div>
+      </div>
+
+      <div class="lm-foot">
+        <button class="btn-cancel" onclick="closeModal('quickModal')">取消</button>
+        <button class="btn-save" onclick="saveModal()">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Push Settings Modal -->
+  <div id="settingsModal" class="modal-overlay" onclick="if(event.target===this) closeModal('settingsModal')">
+    <div class="liquid-modal wide">
+      <div class="lm-head">
+        <h3>自动提醒与联动通道</h3>
+        <button class="nav-circle" onclick="closeModal('settingsModal')">✕</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="channel-item">
+          <div>
+            <div class="ci-title">iPhone Bark 锁屏推送</div>
+            <div class="ci-sub">APNs 官方通道，Cloudflare 云端或本地后台到点自动触发</div>
+          </div>
+          <label class="ios-toggle"><input type="checkbox" checked /><span class="tg-track"></span></label>
+        </div>
+        <div class="channel-item">
+          <div>
+            <div class="ci-title">Windows 桌面通知与音效</div>
+            <div class="ci-sub">支持独立无边框窗口与延后重推</div>
+          </div>
+          <label class="ios-toggle"><input type="checkbox" checked /><span class="tg-track"></span></label>
+        </div>
+        <div class="channel-item">
+          <div>
+            <div class="ci-title">iOS 主屏幕 PWA 原生 Web Push</div>
+            <div class="ci-sub">绑定自有 HTTPS 域名后免装 App 直接接收推送</div>
+          </div>
+          <label class="ios-toggle"><input type="checkbox" checked /><span class="tg-track"></span></label>
+        </div>
+        <div class="channel-item">
+          <div>
+            <div class="ci-title">企微 / 飞书 / 钉钉 / 邮件通知</div>
+            <div class="ci-sub">Webhook 机器人与 HTTP 邮件接口</div>
+          </div>
+          <label class="ios-toggle"><input type="checkbox" /><span class="tg-track"></span></label>
+        </div>
+      </div>
+      <div class="lm-foot">
+        <button class="btn-cancel" onclick="closeModal('settingsModal');triggerReminder()">发送测试</button>
+        <button class="btn-save" onclick="closeModal('settingsModal')">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Account Modal -->
+  <div id="accountModal" class="modal-overlay" onclick="if(event.target===this) closeModal('accountModal')">
+    <div class="liquid-modal" style="width:min(350px,100%);">
+      <div class="lm-head">
+        <h3>账号空间</h3>
+        <button class="nav-circle" onclick="closeModal('accountModal')">✕</button>
+      </div>
+      <div class="channel-item">
+        <div>
+          <div class="ci-title">林晓 · 管理员</div>
+          <div class="ci-sub">多用户隔离 · Cloudflare D1 与本地 SQLite 数据互通</div>
+        </div>
+      </div>
+      <div class="lm-foot">
+        <button class="btn-save" style="width:100%" onclick="closeModal('accountModal')">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const TODAY = "2026-12-23";
+    const VALID_THEMES = ["alpine", "titanium", "aurora"];
+    let curY = 2026, curM = 11, selDate = TODAY, viewMode = "month";
+    let activeCat = "work", searchScope = "all", ctxTargetDate = TODAY;
+    let modalType = "plan", editId = null, islandId = null;
+
+    const FESTIVALS = {
+      "2026-12-21": { fest: "冬至" },
+      "2026-12-24": { fest: "平安夜" },
+      "2026-12-25": { fest: "圣诞" },
+      "2027-01-01": { fest: "元旦", badge: "rest" },
+      "2027-01-02": { badge: "rest" },
+      "2027-01-03": { badge: "rest" },
+      "2027-01-05": { fest: "小寒" },
+      "2027-01-20": { fest: "大寒" }
+    };
+
+    const SEED = {
+      plans: [
+        { id: "p1", date: "2026-12-21", time: "09:30", title: "提交事业部周度经营简报", cat: "cycle", remind: "提前15分钟", repeat: "每周", done: true },
+        { id: "p2", date: "2026-12-22", time: "14:00", title: "供应商年度框架协议法务会签", cat: "work", remind: "提前30分钟", repeat: "", done: true },
+        { id: "p3", date: "2026-12-23", time: "09:30", title: "核心项目年底交付节点晨会", cat: "work", remind: "提前15分钟", repeat: "", done: true },
+        { id: "p4", date: "2026-12-23", time: "16:30", title: "新版本架构与部署方案评审", cat: "urgent", remind: "提前15分钟", repeat: "", done: false },
+        { id: "p5", date: "2026-12-23", time: "19:30", title: "确认华东客户报价单终稿并回传", cat: "work", remind: "准点", repeat: "", done: false },
+        { id: "p6", date: "2026-12-24", time: "10:30", title: "Cloudflare 生产域名解析与联调", cat: "work", remind: "提前15分钟", repeat: "", done: false },
+        { id: "p7", date: "2026-12-25", time: "15:00", title: "月度服务器数据归档巡检", cat: "cycle", remind: "提前30分钟", repeat: "每月", done: false },
+        { id: "p8", date: "2026-12-28", time: "10:00", title: "Q4 经营指标复盘及 Q1 预算汇报", cat: "urgent", remind: "提前30分钟", repeat: "", done: false },
+        { id: "p9", date: "2026-12-30", time: "16:00", title: "年度体检预约提醒", cat: "personal", remind: "提前1小时", repeat: "", done: false },
+        { id: "p10", date: "2026-12-31", time: "17:00", title: "2026 年度工作总结封版归档", cat: "urgent", remind: "提前1小时", repeat: "每年", done: false }
+      ],
+      notes: [
+        { id: "n1", date: "2026-12-23", time: "10:15", content: "客户张总沟通纪要：下周二前提供正式排期表，合同付款节点按 4-4-2 执行。" },
+        { id: "n2", date: "2026-12-23", time: "14:20", content: "部署备忘：主域名已托管在 Cloudflare，正式上线时关闭公开注册，仅保留内部账号。" },
+        { id: "n3", date: "2026-12-21", time: "18:30", content: "复盘记录：本季度交付准时率提升至 96%，下阶段重点优化自动化跟进提醒。" },
+        { id: "n4", date: "2026-12-28", time: "09:00", content: "汇报重点：突出降本增效实际数据对比，控制在 12 页以内。" }
+      ]
+    };
+
+    let store = (() => {
+      try {
+        const s = localStorage.getItem("glasscal_demo_v3");
+        if (s) return JSON.parse(s);
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(SEED));
+    })();
+    function persist() { try { localStorage.setItem("glasscal_demo_v3", JSON.stringify(store)); } catch (e) {} }
+
+    function applyTheme(name, btn) {
+      const target = VALID_THEMES.includes(name) ? name : "aurora";
+      document.body.setAttribute("data-theme", target);
+      try { localStorage.setItem("glasscal_theme_v5", target); } catch (e) {}
+      document.querySelectorAll(".topbar .liquid-capsule [onclick^='applyTheme']").forEach(b => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      else {
+        const m = Array.from(document.querySelectorAll("[onclick^='applyTheme']")).find(b => b.getAttribute("onclick").includes(`'${target}'`));
+        if (m) m.classList.add("active");
+      }
+    }
+    try {
+      const saved = localStorage.getItem("glasscal_theme_v5");
+      applyTheme(saved && VALID_THEMES.includes(saved) ? saved : "aurora");
+    } catch (e) { applyTheme("aurora"); }
+
+    let pickerY = 2026, pickerM = 11;
+    function toggleYmPopover() {
+      const p = document.getElementById("ymPopover"), b = document.getElementById("periodTriggerBtn");
+      if (!p.classList.contains("open")) { pickerY = curY; pickerM = curM; renderYmPop(); p.classList.add("open"); b.classList.add("open"); }
+      else closeYmPopover();
+    }
+    function closeYmPopover() { document.getElementById("ymPopover").classList.remove("open"); document.getElementById("periodTriggerBtn").classList.remove("open"); }
+    function shiftPickerYear(d) { pickerY += d; curY = pickerY; renderYmPop(); renderAll(); }
+    function promptYearJump() { const v = prompt("输入年份：", String(pickerY)); const y = parseInt(v,10); if (y>=1970 && y<=2100) { pickerY=y; curY=y; renderYmPop(); renderAll(); } }
+    function pickMonthPop(m) { pickerM = m; curY = pickerY; curM = m; renderYmPop(); renderAll(); }
+    function pickDayPop(ds) { selDate = ds; const d = parseD(ds); curY = d.getFullYear(); curM = d.getMonth(); closeYmPopover(); renderAll(); }
+    function renderYmPop() {
+      document.getElementById("ymYearLabel").textContent = `${pickerY}年`;
+      document.getElementById("ymMiniTitle").textContent = `${pickerY}年 ${pickerM+1}月`;
+      let mh = "";
+      for (let m=0; m<12; m++) mh += `<button type="button" class="ym-month-btn ${m===pickerM && pickerY===curY ? 'active':''}" onclick="pickMonthPop(${m})">${m+1}月</button>`;
+      document.getElementById("ymMonthsGrid").innerHTML = mh;
+      const first = new Date(pickerY, pickerM, 1), off = (first.getDay()+6)%7, days = new Date(pickerY, pickerM+1, 0).getDate(), tot = off+days>35?42:35;
+      let dh = "";
+      for (let i=0; i<tot; i++) {
+        const d = new Date(pickerY, pickerM, 1-off+i), ds = fmt(d.getFullYear(), d.getMonth(), d.getDate());
+        dh += `<button type="button" class="ym-day-btn ${d.getMonth()!==pickerM?'muted':''} ${ds===selDate?'is-sel':''}" onclick="pickDayPop('${ds}')">${d.getDate()}</button>`;
+      }
+      document.getElementById("ymMiniDays").innerHTML = dh;
+    }
+
+    // Pointer-Tracked Specular Reflection
+    const stageEl = document.getElementById("calendarStage");
+    let rafPending = false;
+    stageEl.addEventListener("pointermove", (ev) => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        stageEl.querySelectorAll(".day-tile").forEach(tile => {
+          const r = tile.getBoundingClientRect();
+          tile.style.setProperty("--mx", `${ev.clientX - r.left}px`);
+          tile.style.setProperty("--my", `${ev.clientY - r.top}px`);
+        });
+      });
+    });
+    stageEl.addEventListener("pointerleave", () => {
+      stageEl.querySelectorAll(".day-tile").forEach(tile => {
+        tile.style.setProperty("--mx", "-300px");
+        tile.style.setProperty("--my", "-300px");
+      });
+    });
+
+    const CN_M = ["正月","二月","三月","四月","五月","六月","七月","八月","九月","十月","冬月","腊月"];
+    const CN_D = ["","初一","初二","初三","初四","初五","初六","初七","初八","初九","初十",
+      "十一","十二","十三","十四","十五","十六","十七","十八","十九","二十",
+      "廿一","廿二","廿三","廿四","廿五","廿六","廿七","廿八","廿九","三十"];
+    const WK = ["周日","周一","周二","周三","周四","周五","周六"];
+
+    function lunarOf(dObj, dStr) {
+      const f = FESTIVALS[dStr] || {};
+      try {
+        const parts = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", { month: "numeric", day: "numeric" }).formatToParts(dObj);
+        let mr = "", dn = 1;
+        parts.forEach(p => { if (p.type === "month") mr = p.value; if (p.type === "day") dn = parseInt(p.value, 10) || 1; });
+        const leap = mr.includes("闰") ? "闰" : "";
+        const mi = (parseInt(mr.replace(/[^\d]/g, ""), 10) || 1) - 1;
+        const ms = leap + (CN_M[mi] || "");
+        const ds = CN_D[dn] || "";
+        return { short: f.fest || (dn === 1 ? ms : ds), full: `${ms}${ds}` + (f.fest ? ` · ${f.fest}` : ""), isFest: !!f.fest, badge: f.badge || "" };
+      } catch (e) {
+        return { short: f.fest || "", full: f.fest || "", isFest: !!f.fest, badge: f.badge || "" };
+      }
+    }
+
+    const fmt = (y, m, d) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const parseD = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+    const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+
+    function playChime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        [587.33, 880, 1174.66].forEach((f, i) => {
+          const o = ctx.createOscillator(), g = ctx.createGain();
+          o.type = "sine";
+          o.frequency.setValueAtTime(f, ctx.currentTime + i * 0.08);
+          g.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.08);
+          g.gain.exponentialRampToValueAtTime(0.10, ctx.currentTime + i * 0.08 + 0.025);
+          g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.08 + 0.68);
+          o.connect(g); g.connect(ctx.destination);
+          o.start(ctx.currentTime + i * 0.08);
+          o.stop(ctx.currentTime + i * 0.08 + 0.72);
+        });
+      } catch (e) {}
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toastPill");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(t._tm);
+      t._tm = setTimeout(() => t.classList.remove("show"), 2000);
+    }
+
+    function renderMatrix() {
+      const grid = document.getElementById("matrixGrid");
+      grid.innerHTML = "";
+      let cells = [];
+
+      if (viewMode === "month") {
+        document.getElementById("periodLabel").textContent = `${curY}年 ${curM + 1}月`;
+        const first = new Date(curY, curM, 1);
+        const off = (first.getDay() + 6) % 7;
+        const days = new Date(curY, curM + 1, 0).getDate();
+        const total = off + days > 35 ? 42 : 35;
+        for (let i = 0; i < total; i++) {
+          const d = new Date(curY, curM, 1 - off + i);
+          cells.push({ d, str: fmt(d.getFullYear(), d.getMonth(), d.getDate()), cur: d.getMonth() === curM });
+        }
+      } else {
+        const base = parseD(selDate);
+        const off = (base.getDay() + 6) % 7;
+        const mon = new Date(base.getFullYear(), base.getMonth(), base.getDate() - off);
+        const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+        document.getElementById("periodLabel").textContent = `${mon.getMonth()+1}月${mon.getDate()}日 - ${sun.getMonth()+1}月${sun.getDate()}日`;
+        for (let i = 0; i < 7; i++) {
+          const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
+          cells.push({ d, str: fmt(d.getFullYear(), d.getMonth(), d.getDate()), cur: true });
+        }
+      }
+
+      cells.forEach(c => {
+        const lun = lunarOf(c.d, c.str);
+        const dow = c.d.getDay();
+        const isWknd = (dow === 0 || dow === 6);
+        const plans = store.plans.filter(p => p.date === c.str).sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
+        const notes = store.notes.filter(n => n.date === c.str);
+
+        const tile = document.createElement("div");
+        tile.className = "day-tile" +
+          (isWknd ? " is-weekend" : "") +
+          (!c.cur ? " other-month" : "") +
+          (c.str === TODAY ? " is-today" : "") +
+          (c.str === selDate ? " selected" : "");
+
+        tile.onclick = () => {
+          selDate = c.str;
+          if (!c.cur && viewMode === "month") { curY = c.d.getFullYear(); curM = c.d.getMonth(); }
+          renderAll();
+        };
+        tile.oncontextmenu = (ev) => {
+          ev.preventDefault();
+          openCtxMenu(ev.clientX, ev.clientY, c.str);
+        };
+
+        const badge = lun.badge === "rest" ? `<span class="hol-badge hol-rest">休</span>` :
+                      lun.badge === "work" ? `<span class="hol-badge hol-work">班</span>` :
+                      (c.str === TODAY ? `<span class="today-micro">今日</span>` : "");
+
+        const stream = [
+          ...plans.map(p => `<div class="t-chip cat-${p.cat || 'work'} ${p.done ? 'done' : ''}" title="${esc((p.time ? p.time + ' ' : '') + p.title)}">${p.time ? p.time + ' ' : ''}${esc(p.title)}</div>`),
+          ...notes.map(n => `<div class="t-note" title="${esc(n.content)}">${esc(n.content.split('\n')[0])}</div>`)
+        ].join("");
+
+        tile.innerHTML = `
+          <div class="tile-head">
+            <span class="tile-num-wrap"><span class="tile-num">${c.d.getDate()}</span>${badge}</span>
+            <span class="tile-lunar ${lun.isFest ? 'fest' : ''}">${lun.short}</span>
+          </div>
+          <div class="tile-stream">${stream}</div>
+        `;
+        grid.appendChild(tile);
+      });
+    }
+
+    function renderSideCards() {
+      const d = parseD(selDate);
+      const lun = lunarOf(d, selDate);
+      document.getElementById("activeDateLabel").textContent = `${d.getMonth()+1}月${d.getDate()}日 ${WK[d.getDay()]} · ${lun.full}`;
+      document.getElementById("brandDayNum").textContent = d.getDate();
+
+      const plans = store.plans.filter(p => p.date === selDate)
+        .sort((a, b) => Number(a.done) - Number(b.done) || (a.time || "99:99").localeCompare(b.time || "99:99"));
+      document.getElementById("planRatio").textContent = `${plans.filter(p => p.done).length} / ${plans.length}`;
+
+      const barColors = { urgent: "var(--cat-urgent-bar)", work: "var(--cat-work-bar)", personal: "var(--cat-personal-bar)", cycle: "var(--cat-cycle-bar)" };
+      const pBox = document.getElementById("plansContainer");
+      pBox.innerHTML = !plans.length ? `<div class="empty-state">暂无工作计划（可右键左侧日期新建）</div>` :
+        plans.map(p => `
+          <div class="plan-glass-row ${p.done ? 'done' : ''}">
+            <button class="check-orb" onclick="togglePlan('${p.id}')">
+              ${p.done ? '<svg class="ico" style="width:10px;height:10px;stroke-width:2.8" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>' : ''}
+            </button>
+            <div class="pr-body" onclick="editPlanModal('${p.id}')">
+              <div class="pr-top">
+                <span class="pr-bar" style="background:${barColors[p.cat] || barColors.work}"></span>
+                <span class="pr-title">${esc(p.title)}</span>
+              </div>
+              <div class="pr-meta">
+                ${p.time ? `<span>${p.time}</span>` : ""}
+                ${p.remind ? `<span class="pr-remind">${p.remind}</span>` : ""}
+                ${p.repeat ? `<span>${p.repeat}</span>` : ""}
+              </div>
+            </div>
+            <div class="row-actions">
+              <button class="mini-icon-btn" title="提醒测试" onclick="triggerReminder('${p.id}')">
+                <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              </button>
+              <button class="mini-icon-btn" title="删除" onclick="removePlan('${p.id}')">
+                <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
+              </button>
+            </div>
+          </div>
+        `).join("");
+
+      const notes = store.notes.filter(n => n.date === selDate);
+      document.getElementById("notesTotal").textContent = String(notes.length);
+      const nBox = document.getElementById("notesContainer");
+      nBox.innerHTML = !notes.length ? `<div class="empty-state">暂无随手记</div>` :
+        notes.map(n => `
+          <div class="note-glass-row">
+            <div class="nr-head">
+              <span>${n.time || "记录"}</span>
+              <div class="row-actions">
+                <button class="mini-icon-btn" style="width:20px;height:20px" onclick="removeNote('${n.id}')">✕</button>
+              </div>
+            </div>
+            <div class="nr-content" contenteditable="true" onblur="updateNote('${n.id}', this.innerText)">${esc(n.content)}</div>
+          </div>
+        `).join("");
+    }
+
+    function selectCat(cat, btn) {
+      activeCat = cat;
+      document.querySelectorAll(".cat-orb").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    function addQuickPlan() {
+      const inp = document.getElementById("quickPlanInput");
+      const title = inp.value.trim();
+      if (!title) { inp.focus(); return; }
+      store.plans.push({
+        id: "p_" + Date.now(), date: selDate,
+        time: document.getElementById("quickPlanTime").value || "",
+        title, cat: activeCat,
+        remind: document.getElementById("quickPlanRemind").value,
+        repeat: document.getElementById("quickPlanRepeat").value,
+        done: false
+      });
+      inp.value = ""; persist(); renderAll();
+    }
+
+    function addQuickNote() {
+      const inp = document.getElementById("quickNoteInput");
+      const content = inp.value.trim();
+      if (!content) { inp.focus(); return; }
+      const now = new Date();
+      store.notes.unshift({
+        id: "n_" + Date.now(), date: selDate,
+        time: `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`,
+        content
+      });
+      inp.value = ""; persist(); renderAll();
+    }
+
+    function togglePlan(id) { const p = store.plans.find(x => x.id === id); if (p) { p.done = !p.done; persist(); renderAll(); } }
+    function removePlan(id) { store.plans = store.plans.filter(x => x.id !== id); persist(); renderAll(); }
+    function updateNote(id, txt) { const n = store.notes.find(x => x.id === id); if (n && txt.trim()) { n.content = txt.trim(); persist(); renderMatrix(); } }
+    function removeNote(id) { store.notes = store.notes.filter(x => x.id !== id); persist(); renderAll(); }
+
+    function openCtxMenu(x, y, dStr) {
+      ctxTargetDate = dStr;
+      selDate = dStr;
+      renderAll();
+      const d = parseD(dStr);
+      document.getElementById("ctxDateLabel").textContent = `${d.getMonth()+1}月${d.getDate()}日 ${WK[d.getDay()]} · ${lunarOf(d, dStr).short}`;
+      const menu = document.getElementById("ctxMenu");
+      menu.classList.add("open");
+      menu.style.left = Math.max(8, Math.min(x, window.innerWidth - 216)) + "px";
+      menu.style.top = Math.max(8, Math.min(y, window.innerHeight - 185)) + "px";
+    }
+    function closeCtxMenu() { document.getElementById("ctxMenu").classList.remove("open"); }
+
+    window.addEventListener("click", (e) => {
+      if (!e.target.closest("#ctxMenu")) closeCtxMenu();
+      if (!e.target.closest("#searchHost")) document.getElementById("searchPopover").classList.remove("open");
+      if (!e.target.closest("#periodHost")) closeYmPopover();
+    });
+
+    function openQuickModal(type) {
+      closeCtxMenu();
+      modalType = type; editId = null;
+      const isP = type === "plan";
+      document.getElementById("qmTitle").textContent = isP ? "新建工作计划" : "新建随手记";
+      document.getElementById("qmPlanBox").style.display = isP ? "flex" : "none";
+      document.getElementById("qmNoteBox").style.display = isP ? "none" : "flex";
+      if (isP) {
+        document.getElementById("mPlanTitle").value = "";
+        document.getElementById("mPlanDate").value = ctxTargetDate;
+        document.getElementById("mPlanTime").value = "14:30";
+        openModal("quickModal");
+        setTimeout(() => document.getElementById("mPlanTitle").focus(), 40);
+      } else {
+        document.getElementById("mNoteDate").value = ctxTargetDate;
+        document.getElementById("mNoteText").value = "";
+        openModal("quickModal");
+        setTimeout(() => document.getElementById("mNoteText").focus(), 40);
+      }
+    }
+
+    function editPlanModal(id) {
+      const p = store.plans.find(x => x.id === id);
+      if (!p) return;
+      modalType = "editPlan"; editId = id;
+      document.getElementById("qmTitle").textContent = "编辑工作计划";
+      document.getElementById("qmPlanBox").style.display = "flex";
+      document.getElementById("qmNoteBox").style.display = "none";
+      document.getElementById("mPlanTitle").value = p.title;
+      document.getElementById("mPlanDate").value = p.date;
+      document.getElementById("mPlanTime").value = p.time || "";
+      document.getElementById("mPlanRemind").value = p.remind || "";
+      document.getElementById("mPlanCat").value = p.cat || "work";
+      document.getElementById("mPlanRepeat").value = p.repeat || "";
+      openModal("quickModal");
+    }
+
+    function saveModal() {
+      if (modalType === "plan" || modalType === "editPlan") {
+        const title = document.getElementById("mPlanTitle").value.trim();
+        const dt = document.getElementById("mPlanDate").value || selDate;
+        if (!title) { document.getElementById("mPlanTitle").focus(); return; }
+        if (modalType === "editPlan" && editId) {
+          const p = store.plans.find(x => x.id === editId);
+          if (p) Object.assign(p, {
+            title, date: dt, time: document.getElementById("mPlanTime").value || "",
+            remind: document.getElementById("mPlanRemind").value,
+            cat: document.getElementById("mPlanCat").value,
+            repeat: document.getElementById("mPlanRepeat").value
+          });
+        } else {
+          store.plans.push({
+            id: "p_" + Date.now(), date: dt, title,
+            time: document.getElementById("mPlanTime").value || "",
+            remind: document.getElementById("mPlanRemind").value,
+            cat: document.getElementById("mPlanCat").value,
+            repeat: document.getElementById("mPlanRepeat").value,
+            done: false
+          });
+        }
+        selDate = dt;
+      } else {
+        const txt = document.getElementById("mNoteText").value.trim();
+        const dt = document.getElementById("mNoteDate").value || selDate;
+        if (!txt) { document.getElementById("mNoteText").focus(); return; }
+        const now = new Date();
+        store.notes.unshift({
+          id: "n_" + Date.now(), date: dt, content: txt,
+          time: `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}`
+        });
+        selDate = dt;
+      }
+      persist(); closeModal("quickModal"); renderAll();
+    }
+
+    function ctxMarkAllDone() {
+      closeCtxMenu();
+      let n = 0;
+      store.plans.forEach(p => { if (p.date === ctxTargetDate && !p.done) { p.done = true; n++; } });
+      persist(); renderAll();
+      showToast(n ? `已完成 ${n} 项计划` : "暂无未完成计划");
+    }
+
+    function ctxCopyDay() {
+      closeCtxMenu();
+      const ps = store.plans.filter(p => p.date === ctxTargetDate);
+      const ns = store.notes.filter(n => n.date === ctxTargetDate);
+      const out = [`【${ctxTargetDate} 日程】`];
+      ps.forEach((p, i) => out.push(`${i+1}. [${p.done ? "完成" : "待办"}] ${p.time ? p.time+" " : ""}${p.title}`));
+      ns.forEach(n => out.push(`- ${n.content}`));
+      if (!ps.length && !ns.length) out.push("无记录");
+      navigator.clipboard?.writeText(out.join("\n"));
+      showToast(`已复制 ${ctxTargetDate} 日程摘要`);
+    }
+
+    function openSearch() { document.getElementById("searchPopover").classList.add("open"); renderSearch(); }
+    function onSearchType() {
+      const v = document.getElementById("searchInput").value;
+      document.getElementById("searchClear").style.display = v ? "inline" : "none";
+      document.getElementById("searchKbd").style.display = v ? "none" : "inline";
+      openSearch();
+    }
+    function clearSearch() { document.getElementById("searchInput").value = ""; onSearchType(); document.getElementById("searchInput").focus(); }
+    function setScope(sc, btn) {
+      searchScope = sc;
+      document.querySelectorAll(".s-pill").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      renderSearch();
+    }
+    function renderSearch() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const box = document.getElementById("searchResults");
+      let list = [];
+      if (searchScope !== "note") {
+        store.plans.forEach(p => {
+          if (searchScope === "todo" && p.done) return;
+          if (!q || p.title.toLowerCase().includes(q) || p.date.includes(q))
+            list.push({ type: "计划", date: p.date, title: p.title, sub: `${p.date} ${p.time || ""} · ${p.done ? "已完成" : "待办"}` });
+        });
+      }
+      if (searchScope === "all" || searchScope === "note") {
+        store.notes.forEach(n => {
+          if (!q || n.content.toLowerCase().includes(q) || n.date.includes(q))
+            list.push({ type: "记录", date: n.date, title: n.content.split("\n")[0], sub: `${n.date} · 随手记` });
+        });
+      }
+      list.sort((a, b) => b.date.localeCompare(a.date));
+      box.innerHTML = !list.length ? `<div class="empty-state">无匹配内容</div>` :
+        list.slice(0, 20).map(r => `
+          <div class="s-item" onclick="jumpDate('${r.date}')">
+            <div style="min-width:0;flex:1">
+              <div class="s-item-title">${esc(r.title)}</div>
+              <div class="s-item-sub">${esc(r.sub)}</div>
+            </div>
+            <span class="badge-count">${r.type}</span>
+          </div>
+        `).join("");
+    }
+    function jumpDate(dStr) {
+      selDate = dStr; const d = parseD(dStr); curY = d.getFullYear(); curM = d.getMonth();
+      document.getElementById("searchPopover").classList.remove("open");
+      renderAll();
+    }
+
+    function setView(m) {
+      viewMode = m;
+      document.getElementById("btnMonth").classList.toggle("active", m === "month");
+      document.getElementById("btnWeek").classList.toggle("active", m === "week");
+      renderAll();
+    }
+    function shiftPeriod(delta) {
+      if (viewMode === "month") { const d = new Date(curY, curM + delta, 1); curY = d.getFullYear(); curM = d.getMonth(); }
+      else { const d = parseD(selDate); d.setDate(d.getDate() + delta * 7); selDate = fmt(d.getFullYear(), d.getMonth(), d.getDate()); curY = d.getFullYear(); curM = d.getMonth(); }
+      renderAll();
+    }
+    function goToday() { selDate = TODAY; const d = parseD(TODAY); curY = d.getFullYear(); curM = d.getMonth(); renderAll(); }
+
+    let islandTm = null;
+    function triggerReminder(pid) {
+      let p = pid ? store.plans.find(x => x.id === pid) : null;
+      if (!p) p = store.plans.find(x => x.date === selDate && !x.done) || store.plans[0] || { id: null, time: "16:30", title: "新版本架构评审会" };
+      islandId = p.id;
+      document.getElementById("islandTitle").textContent = `${p.time ? p.time + " " : ""}${p.title}`;
+      document.getElementById("ipTitle").textContent = `日程提醒 · ${p.time || selDate}`;
+      document.getElementById("ipBody").textContent = p.title;
+      document.getElementById("liquidIsland").classList.add("show");
+      document.getElementById("iphoneToast").classList.add("show");
+      playChime();
+      clearTimeout(islandTm);
+      islandTm = setTimeout(() => document.getElementById("liquidIsland").classList.remove("show"), 6500);
+    }
+    function completeIslandPlan() { if (islandId) togglePlan(islandId); document.getElementById("liquidIsland").classList.remove("show"); }
+    function hideIsland(msg) { document.getElementById("liquidIsland").classList.remove("show"); if (msg) showToast(msg); }
+
+    function openModal(id) { document.getElementById(id).classList.add("open"); }
+    function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+    window.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault(); document.getElementById("searchInput").focus(); openSearch();
+      } else if (e.key === "Escape") {
+        closeCtxMenu(); document.getElementById("searchPopover").classList.remove("open");
+        ["quickModal","settingsModal","accountModal"].forEach(closeModal);
+      }
+    });
+
+    function renderAll() { renderMatrix(); renderSideCards(); }
+    renderAll();
+  </script>
+</body>
+</html>

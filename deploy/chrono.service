@@ -1,0 +1,16 @@
+[Unit]
+Description=Chrono Liquid Glass Calendar & Reminder Service
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/chrono-calendar
+Environment="CHRONO_HOST=127.0.0.1"
+Environment="CHRONO_PORT=8765"
+Environment="TZ=Asia/Shanghai"
+ExecStart=/usr/bin/python3 -m backend.main
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
