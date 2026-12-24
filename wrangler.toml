@@ -7,17 +7,17 @@ compatibility_date = "2025-02-01"
 directory = "./frontend"
 binding = "ASSETS"
 
-# 绑定 Cloudflare D1 Serverless SQLite 数据库
-# 部署前执行 `npx wrangler d1 create chrono-db` 后将输出的 database_id 填入下方（一键向导脚本也可自动替你完成）
-[[d1_databases]]
-binding = "DB"
-database_name = "chrono-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+# D1 数据库绑定 (`DB`) 与环境变量 (`APP_ORIGIN`) 建议直接在 Cloudflare 控制台 Settings -> Bindings / Variables 中配置，
+# 避免在公开 Git 仓库中暴露个人数据库 ID 或域名。
+# 若使用本地命令行部署，可取消下方注释并填入你自己的信息：
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "chrono-db"
+# database_id = "你的D1数据库ID"
 
 # 云端 24 小时全自动定时提醒巡检（每 1 分钟自动执行一次）
 [triggers]
 crons = ["*/1 * * * *"]
 
-[vars]
-# 可选：填写你绑定在 Cloudflare 的自定义域名（用于点击 Bark 通知直接跳转回日历网页）
-APP_ORIGIN = ""
+# [vars]
+# APP_ORIGIN = "https://cal.你的域名.com"
