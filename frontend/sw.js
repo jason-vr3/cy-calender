@@ -1,4 +1,4 @@
-const CACHE_NAME = "chrono-glass-v1";
+const CACHE_NAME = "chrono-glass-v2";
 const STATIC_ASSETS = [
   "/",
   "/index.html",

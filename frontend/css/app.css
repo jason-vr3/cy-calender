@@ -183,7 +183,7 @@ html, body {
   transition: background 0.45s ease, color 0.25s ease;
 }
 
-/* Underlying Light Field */
+/* Underlying Light Field (Zero-Blur Static Radial Gradients — ~0% Idle GPU/CPU) */
 .optical-stage {
   position: fixed;
   inset: 0;
@@ -194,53 +194,45 @@ html, body {
 .caustic-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(80px);
-  will-change: transform;
-  animation: drift 18s ease-in-out infinite alternate;
-  transition: background 0.5s ease;
+  opacity: 0.92;
+  transition: background 0.45s ease;
 }
-.caustic-orb.o1 { width: 48vw; height: 48vw; max-width: 680px; max-height: 680px; top: -14%; left: -6%; background: var(--orb-a); }
-.caustic-orb.o2 { width: 46vw; height: 46vw; max-width: 640px; max-height: 640px; bottom: -16%; right: -6%; background: var(--orb-b); animation-delay: -7s; }
-.caustic-orb.o3 { width: 36vw; height: 36vw; max-width: 500px; max-height: 500px; top: 28%; left: 36%; background: var(--orb-c); animation-delay: -12s; }
-@keyframes drift {
-  0%   { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(38px, 24px, 0) scale(1.08); }
+.caustic-orb.o1 {
+  width: 68vw; height: 68vw; max-width: 980px; max-height: 980px;
+  top: -26%; left: -14%;
+  background: radial-gradient(circle, var(--orb-a) 0%, transparent 66%);
+}
+.caustic-orb.o2 {
+  width: 64vw; height: 64vw; max-width: 920px; max-height: 920px;
+  bottom: -26%; right: -12%;
+  background: radial-gradient(circle, var(--orb-b) 0%, transparent 66%);
+}
+.caustic-orb.o3 {
+  width: 52vw; height: 52vw; max-width: 760px; max-height: 760px;
+  top: 20%; left: 30%;
+  background: radial-gradient(circle, var(--orb-c) 0%, transparent 68%);
 }
 
 .light-ribbons {
   position: absolute;
-  inset: -5%;
-  width: 110%;
-  height: 110%;
-  filter: blur(16px);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.35;
 }
-.ribbon-path-1 { fill: none; stroke: var(--ribbon-1); stroke-width: 90; stroke-linecap: round; transition: stroke 0.5s ease; }
-.ribbon-path-2 { fill: none; stroke: var(--ribbon-2); stroke-width: 72; stroke-linecap: round; transition: stroke 0.5s ease; }
-.ribbon-path-3 { fill: none; stroke: var(--ribbon-3); stroke-width: 105; stroke-linecap: round; transition: stroke 0.5s ease; }
+.ribbon-path-1 { fill: none; stroke: var(--ribbon-1); stroke-width: 100; stroke-linecap: round; transition: stroke 0.45s ease; }
+.ribbon-path-2 { fill: none; stroke: var(--ribbon-2); stroke-width: 80; stroke-linecap: round; transition: stroke 0.45s ease; }
+.ribbon-path-3 { fill: none; stroke: var(--ribbon-3); stroke-width: 115; stroke-linecap: round; transition: stroke 0.45s ease; }
 
-/* Outer Frosted Tray */
+/* Outer Frosted Tray (Hardware-Friendly Glass — No Offscreen Mask Pass) */
 .liquid-tray {
   position: relative;
   background: var(--tray-bg);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
   box-shadow: var(--tray-shadow);
   border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.58);
-  transform: translateZ(0);
-}
-.liquid-tray::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.2px;
-  background: var(--tray-fresnel);
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
-  z-index: 2;
+  border: 1px solid rgba(255, 255, 255, 0.72);
 }
 
 .liquid-capsule {
@@ -282,8 +274,8 @@ svg.ico {
   padding: 0 14px;
   border-radius: 999px;
   background: var(--tray-topbar-bg);
-  -webkit-backdrop-filter: blur(28px) saturate(195%);
-  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
   box-shadow: var(--tray-shadow);
   border: 1px solid rgba(255, 255, 255, 0.74);
   display: flex;
@@ -405,8 +397,8 @@ svg.ico {
   width: 406px;
   max-width: calc(100vw - 24px);
   background: var(--popover-bg);
-  -webkit-backdrop-filter: blur(34px) saturate(195%);
-  backdrop-filter: blur(34px) saturate(195%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.9);
   border-radius: 20px;
   box-shadow: 0 24px 56px rgba(15, 23, 42, 0.22), 0 2px 8px rgba(15, 23, 42, 0.08);
@@ -641,8 +633,8 @@ svg.ico {
   width: 380px;
   max-width: 92vw;
   background: var(--popover-bg);
-  -webkit-backdrop-filter: blur(32px) saturate(195%);
-  backdrop-filter: blur(32px) saturate(195%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.88);
   border-radius: 18px;
   box-shadow: 0 22px 54px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08);
@@ -787,7 +779,8 @@ svg.ico {
   user-select: none;
   -webkit-user-select: none;
   overflow: hidden;
-  transition: background 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, border-color 0.16s ease;
+  contain: layout paint;
+  transition: background-color 0.14s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, border-color 0.14s ease;
 }
 .day-tile.is-weekend {
   background: var(--tile-weekend-bg);
@@ -802,18 +795,9 @@ svg.ico {
 .day-tile.other-month .tile-lunar { opacity: 0.46; }
 .day-tile.other-month .tile-stream { opacity: 0.55; }
 
-.day-tile::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: radial-gradient(170px circle at var(--mx, -300px) var(--my, -300px), var(--spotlight-color), transparent 70%);
-  pointer-events: none;
-  z-index: 1;
-}
 .day-tile:hover {
   background: var(--tile-hover-bg);
-  transform: translateY(-1.5px);
+  transform: translateY(-1px);
   box-shadow: var(--tile-hover-shadow);
   border-color: rgba(15, 23, 42, 0.18);
 }
@@ -1231,8 +1215,8 @@ svg.ico {
   padding: 6px;
   border-radius: 16px;
   background: var(--popover-bg);
-  -webkit-backdrop-filter: blur(32px) saturate(195%);
-  backdrop-filter: blur(32px) saturate(195%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.20), 0 2px 6px rgba(15, 23, 42, 0.08);
   display: none;
@@ -1280,8 +1264,8 @@ svg.ico {
   inset: 0;
   z-index: 1800;
   background: rgba(15, 23, 42, 0.32);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
   display: none;
   align-items: center;
   justify-content: center;
@@ -1295,8 +1279,8 @@ svg.ico {
   overflow-y: auto;
   border-radius: 22px;
   background: var(--popover-bg);
-  -webkit-backdrop-filter: blur(34px) saturate(195%);
-  backdrop-filter: blur(34px) saturate(195%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
   border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow: 0 26px 64px rgba(15, 23, 42, 0.24);
   padding: 20px;
@@ -1402,8 +1386,8 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
   inset: 0;
   z-index: 2500;
   background: rgba(15, 23, 42, 0.18);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(10px) saturate(130%);
+  backdrop-filter: blur(10px) saturate(130%);
   display: none;
   align-items: center;
   justify-content: center;
@@ -1449,8 +1433,8 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
   padding: 11px 15px;
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.90);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
-  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
   color: #f8fafc;
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.32), 0 22px 50px rgba(15, 23, 42, 0.38);
   display: flex;

@@ -1,6 +1,6 @@
 # 行历 Chrono — 商务毛玻璃日程、随手记与多端自动提醒系统
 
-一套采用 **Apple iOS Liquid Glass 毛玻璃美学** 设计的紧凑单屏日程与随手记系统，支持 **Windows 独立桌面软件运行、VPS / NAS / Docker Web 部署、以及 Cloudflare Workers + D1 云端无服务器部署**，到点全自动联动推送提醒至 **iPhone 手机与电脑桌面**。
+一套采用 **Apple iOS Liquid Glass 毛玻璃美学** 设计的紧凑单屏日程与随手记系统，支持 **Cloudflare Workers + D1 云端无服务器部署、Windows 独立桌面软件运行、VPS / NAS / Docker Web 部署**，到点全自动联动推送提醒至 **iPhone 手机与电脑桌面**。
 
 ---
 
@@ -8,6 +8,7 @@
 
 - **一屏紧凑商务交互**：桌面端零整页滚动，各日期卡片与右侧「工作计划」「随手记」双独立面板内部平滑滚动；支持 **月视图 / 周视图**、**左上角点击年月弹出缩小版迷你日历速选**、**顶部常驻实时搜索 (`Ctrl + K`)**。
 - **精选 3 套高反差毛玻璃主题**：默认 **晨曦流光**，支持一键切换 **冰川极昼**、**钛金浅灰**（自动同步至个人账号配置）。
+- **低资源占用优化**：底层光场采用静态柔和径向渐变（零持续帧动画、零大半径 `filter: blur`、零全格 `pointermove` 重绘），配合可见性感知轮询（标签页切到后台自动暂停轮询），在保持通透玻璃质感的同时做到**静置近乎 0% CPU / GPU 占用**。
 - **快捷录入体验**：
   - 桌面端在左侧任意日期卡片上 **点击鼠标右键**（iPhone / iPad Safari 支持 **手指长按日期格**），直接弹出毛玻璃快捷菜单（添加工作计划、添加随手记、当日计划全部完成、复制当日日程摘要）。
   - 支持中国农历、二十四节气、传统节日及法定节假日「休 / 班」角标。
@@ -20,76 +21,148 @@
 
 ---
 
-## 二、 版本 1：在当前 Windows 电脑运行（桌面软件模式 + 后台自启）
+## 二、 版本 1：Cloudflare Workers + D1 纯网页部署（推荐 · 零服务器成本 · 24h 自动推手机）
 
-服务端基于 **100% Python 3 标准库零依赖架构** 构建，无需安装任何第三方 `pip` 包、无需配置环境，双击毫秒级秒开：
+将前端网页、后端接口、D1 云端数据库与每分钟 Cron 自动提醒全部运行在 Cloudflare 免费额度内，**电脑关机也能 24 小时自动推送提醒到 iPhone**。
 
-1. **打开独立桌面日历窗口**：
-   双击运行项目根目录下的 **`1-启动桌面日历(Windows独立窗口).bat`**。
-   - 程序会在后台无黑框启动提醒服务，并自动调用 Edge / Chrome 以**无浏览器地址栏和标签页的独立桌面软件窗口**打开。
-   - 你也可以在窗口右上角点「固定到任务栏」。
-2. **无黑框后台静默运行（关掉窗口照样自动推 iPhone）**：
-   - 双击 **`2-后台静默运行(关窗口也自动推手机).vbs`** 可直接静默启动后台守护服务。
-   - 双击 **`3-设置Windows开机自启.bat`** 输入 `Y`，即可开启 **Windows 开机无黑框后台自启**——平时即使不打开日历界面，只要电脑开机联网，到点就会自动把提醒推送到你的 iPhone。
-3. **同一 Wi-Fi 下用 iPhone 直接访问本地版**：
-   - 服务默认同时监听局域网端口 `8765`，手机连同一 Wi-Fi 时用 Safari 打开 `http://你的电脑局域网IP:8765` 即可登录查看与记录。
+> **隐私安全说明**：公开 GitHub 仓库中**不包含**你的数据库 ID、域名、账号密码或任何私人数据；数据库绑定（`DB`）与域名变量（`APP_ORIGIN`）均在 Cloudflare 网页控制台手动配置。
 
----
+### 方式 A：纯 Cloudflare 网页后台连接 GitHub 部署（免装 Node.js，推荐）
 
-## 三、 版本 2：部署到 Cloudflare Workers + D1（零服务器成本 · 24h 云端自动推送 · 绑定自有域名）
-
-将前端网页、后端接口、D1 云端数据库与每分钟 Cron 自动提醒全部运行在 Cloudflare 免费额度内，**即使家里电脑关机，也能 24 小时全自动推送提醒到 iPhone**，且原生自带 HTTPS！
-
-### 3 分钟一键部署步骤：
-1. **准备部署工具（仅首次需要）**：
-   如果你的 Windows 电脑尚未安装 Node.js，打开 PowerShell 运行一条命令安装官方 LTS 版（或去 https://nodejs.org 下载安装）：
-   ```powershell
-   winget install OpenJS.NodeJS.LTS
+1. **创建 D1 数据库**：
+   - 登录 [Cloudflare 控制台](https://dash.cloudflare.com/) → 左侧 **存储和数据库（Storage & databases）** → **D1 SQL 数据库** → **创建（Create）**；
+   - 数据库名称填 `chrono-db`，点击创建。
+2. **初始化建表 SQL（无注释单行版，适配网页单行控制台）**：
+   - 进入 `chrono-db` → 点击 **控制台（Console）** → 粘贴下面整段 SQL 并点击 **执行**：
+   ```sql
+   CREATE TABLE IF NOT EXISTS system_config (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, theme TEXT NOT NULL DEFAULT 'aurora', timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai', ics_token TEXT UNIQUE NOT NULL, notify_config TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, date TEXT NOT NULL, time TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', cat TEXT NOT NULL DEFAULT 'work', remind TEXT NOT NULL DEFAULT '', repeat TEXT NOT NULL DEFAULT '', done INTEGER NOT NULL DEFAULT 0, next_remind_at INTEGER DEFAULT NULL, last_reminded_at INTEGER DEFAULT NULL, desktop_ack INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_plans_user_date ON plans(user_id, date); CREATE INDEX IF NOT EXISTS idx_plans_due ON plans(done, next_remind_at); CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, date TEXT NOT NULL, time_label TEXT NOT NULL DEFAULT '', content TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_notes_user_date ON notes(user_id, date); CREATE TABLE IF NOT EXISTS push_subscriptions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(user_id, endpoint));
    ```
-2. **双击运行自动化向导**：
-   直接双击项目根目录下的 **`4-一键部署到Cloudflare向导.bat`**，脚本会自动依次帮你完成：
-   - 弹出浏览器登录授权你的 Cloudflare 账号（点一下 `Allow`）；
-   - 自动在你的账号下创建 `chrono-db` D1 云数据库，并自动将 `database_id` 填入 `wrangler.toml`；
-   - 自动初始化远程数据表结构；
-   - 自动上传前端静态页面、Worker 后端与 `*/1 * * * *`（每分钟）定时提醒触发器！
-3. **绑定你自己的域名（国内电脑与手机访问最稳）**：
-   - 登录 [Cloudflare 控制台](https://dash.cloudflare.com/) → 进入左侧 **Workers & Pages** → 点击 **`chrono-calendar`**；
-   - 点击顶部 **Settings（设置）** → **Domains & Routes（域和路由）** → 点击 **Add（添加）** → 选择 **Custom Domain（自定义域）**；
-   - 输入你想用的子域名（例如 `cal.你的域名.com`），点击 **Add Domain**。Cloudflare 会全自动配好 DNS 解析与免费 HTTPS 证书，等几十秒生效后即可在全世界任何电脑和 iPhone Safari 直接打开！
-   - *(可选)* 绑定好域名后，可以在 `wrangler.toml` 的 `APP_ORIGIN = "https://cal.你的域名.com"` 填上你的域名再双击一次部署脚本，这样 iPhone 收到 Bark 提醒时点击通知就能直接跳转打开对应那天的日历。
+   - 看到 `此查询已成功执行。` 即可（也可执行 `SELECT name FROM sqlite_master WHERE type='table';` 确认已生成 5 张表）。
+   > **提示**：网页控制台输入框会自动去掉换行符，若直接粘贴带 `--` 注释的 `schema.sql` 会被当成整行注释提示 `No SQL statements detected.`，请使用上面去掉注释的单行版本。
+3. **连接 GitHub 创建 Worker**：
+   - 左侧菜单点击 **Workers 和 Pages** → 右上角蓝色按钮 **+ 创建应用程序** → **来自 Git 仓库** → **连接 GitHub**；
+   - 首次连接按提示点绿色 **Authorize** 完成授权，在仓库列表选中本仓库，点击 **下一步 →**；
+   - 配置页保持默认（构建命令留空，部署命令 `npx wrangler deploy`），点击 **部署**。
+4. **绑定 D1 数据库（关键！）**：
+   - 部署完成后进入 Worker 详情页 → 顶部 **设置（Settings）** → **绑定（Bindings）** → **添加（Add）** → 选择 **D1 数据库**；
+   - **变量名称**必须填大写 **`DB`**，数据库下拉选择 **`chrono-db`** → 点击保存/部署。
+5. **绑定自有域名与 `APP_ORIGIN`**：
+   - 仍在 **设置** 页面 → **域 / 域和路由（Domains & Routes）** → **添加** → **自定义域（Custom Domain）** → 填入你的子域名（例如 `cal.example.com`），等待 HTTPS 证书自动签发生效；
+   - 在 **设置 → 变量和机密（Variables and Secrets）** 添加文本变量：变量名 **`APP_ORIGIN`**，值填 **`https://cal.example.com`**（末尾不加斜杠），用于点击 Bark 通知直接跳转回对应日期。
+6. **确认 Cron 自动提醒触发器**：
+   - 在 **设置 → 触发事件（Trigger Events）→ Cron 触发器** 中确认已存在 **`*/1 * * * *`**（每 1 分钟自动巡检一次到期提醒，24 小时推送）。
+7. **可选：Cloudflare Access / Zero Trust 邮件验证双保险**：
+   - 若为 Worker 开启了访问策略（Email OTP），请进入 Worker 顶部 **安全性** 标签页 → 点击 **管理 Worker 策略**，检查 **Traffic** 范围：
+     - 默认可能仅为 **`仅预览`**（自定义域名不生效）；改为 **`全部` / 包含生产环境** 后自定义域名才会弹出邮件验证；
+     - 若后续使用 iPhone 自带日历 `.ics` 订阅，请在 Zero Trust 中为路径 `/api/ics/*` 单独添加 **Bypass（跳过验证）** 规则；
+     - 开启邮件验证**不影响**每分钟 Cron 自动向 iPhone 推送 Bark / 飞书 / 企微提醒。
+
+### 方式 B：本地命令行一键部署（可选）
+若本机已安装 Node.js（`winget install OpenJS.NodeJS.LTS`），取消 [wrangler.toml](wrangler.toml) 中 `[[d1_databases]]` 注释后双击 `4-一键部署到Cloudflare向导.bat` 即可从本机部署。
 
 ---
 
-## 四、 版本 3：部署到云服务器 VPS 或 NAS（Docker / Linux 原生）
+## 三、 Cloudflare D1 底层运维手册（重置账密 / 重置数据库 / 常用 SQL）
 
-### 方式 A：Docker 一键部署（推荐 VPS / 群晖 / 飞牛 NAS）
-将整个项目文件夹上传至服务器或 NAS，执行：
-```bash
-docker compose up -d --build
-```
-- 访问地址：`http://服务器IP:8765`（配合 Nginx / Caddy / Cloudflare Tunnel 绑定 HTTPS 域名即可公网安全访问）。
-- 所有数据库与密钥均持久化保存在 `./data/chrono.db` 中，重启或升级容器绝不丢数据。
+以下操作均在 **Cloudflare 控制台 → 存储和数据库 → D1 SQL 数据库 → `chrono-db` → 控制台（Console）** 中执行。
 
-### 方式 B：Linux VPS 原生 Python 部署
-```bash
-chmod +x deploy/start_vps.sh
-./deploy/start_vps.sh
+### 1. 查看账号列表 / 检查用户数据
+```sql
+SELECT id, username, display_name, is_admin, timezone, created_at FROM users;
 ```
-如需配置 Linux 开机后台常驻与 HTTPS 反向代理，可直接参考 `deploy/chrono.service` 与 `deploy/nginx.conf.example`。
+
+### 2. 忘记密码：重置指定账号密码（100% 保留所有计划、便签与推送配置）
+云端版与本地版采用相同的加密格式 `pbkdf2_sha256$100000$<salt>$<hash>`。
+1. 在本地电脑终端生成新密码加密串（把 `新密码` 换成至少 6 位的新密码）：
+   ```powershell
+   python -c "from backend.auth import hash_password; print(hash_password('新密码'))"
+   ```
+2. 在 D1 控制台执行（替换为生成的字符串和你的用户名）：
+   ```sql
+   UPDATE users SET password_hash = 'pbkdf2_sha256$100000$...' WHERE username = '你的用户名';
+   ```
+
+### 3. 临时重新开启 / 关闭公开注册
+```sql
+-- 开启公开注册
+UPDATE system_config SET value = '1' WHERE key = 'allow_registration';
+
+-- 关闭公开注册（推荐平时保持关闭）
+UPDATE system_config SET value = '0' WHERE key = 'allow_registration';
+```
+
+### 4. 让所有已登录设备的 Token 立即失效（强制重新登录）
+```sql
+DELETE FROM system_config WHERE key = 'jwt_secret';
+```
+*(下次访问 API 时系统会自动生成全新随机密钥，所有旧登录凭证立即作废。)*
+
+### 5. 重置数据库（按需选择对应程度）
+
+> **⚠️ 危险操作提醒**：执行删除前，建议先在日历页面右上角头像 → **「导出 JSON 备份」** 保存数据副本。
+
+- **仅清空所有日历计划与随手记（保留账号和推送配置）**：
+  ```sql
+  DELETE FROM plans; DELETE FROM notes;
+  ```
+- **仅删除管理员/用户账号并重新初始化（清空账号与业务数据）**：
+  ```sql
+  DELETE FROM plans; DELETE FROM notes; DELETE FROM push_subscriptions; DELETE FROM users; UPDATE system_config SET value = '1' WHERE key = 'allow_registration';
+  ```
+  执行后重新打开网页，即可重新创建首个管理员账号。
+- **彻底清库重建表结构（恢复出厂状态）**：
+  ```sql
+  DROP TABLE IF EXISTS push_subscriptions; DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS plans; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS system_config;
+  ```
+  执行后再重新运行本文「第 2 步」中的单行建表 SQL 即可。
+
+### 6. 查看即将触发的提醒任务
+```sql
+SELECT id, date, time, title, done, datetime(next_remind_at, 'unixepoch', '+8 hours') AS remind_time_bj FROM plans WHERE done = 0 AND next_remind_at IS NOT NULL ORDER BY next_remind_at ASC LIMIT 20;
+```
+
+### 7. 数据库表结构速查
+| 表名 | 用途 |
+| :--- | :--- |
+| `system_config` | 全局配置（`jwt_secret`、`allow_registration`、`vapid_jwk`） |
+| `users` | 多用户账号、加密密码、主题偏好、时区、`.ics` 令牌及通知渠道 JSON |
+| `plans` | 工作计划、分类、重复规则、`next_remind_at` 提醒时间戳、完成状态 |
+| `notes` | 每日随手记便签内容 |
+| `push_subscriptions` | iOS / 桌面浏览器原生 Web Push 设备订阅记录 |
 
 ---
 
-## 五、 iPhone (iOS Safari) 访问与推送联动指南
+## 四、 版本 2：在 Windows 本地电脑运行（零第三方依赖）
 
-### 1. iOS 能否通过 Safari 直接访问和使用？
-**完全可以，且专门针对 iOS Safari 做了原生级优化：**
-- 直接在 iPhone **Safari** 打开你的日历网址登录，即可流畅查看日历、勾选完成计划、随手记便签（在手机端**手指长按任意日期格**还能呼出快捷新建菜单）。
-- **强烈推荐「添加到主屏幕」**：在 iPhone Safari 底部点击 **「分享图标 → 添加到主屏幕」**，桌面上会生成一个独立的 **「行历」App 图标**，点开后无浏览器上下工具栏，全屏毛玻璃体验与原生 iOS App 几乎一致！
+服务端基于 **100% Python 3 标准库零依赖架构** 构建，无需安装任何 `pip` 包，双击秒开：
 
-### 2. 开启 iPhone 自动锁屏提醒（两种方式可任选或同时开启）
-- **方式一：Bark 推送（最推荐，本地版 / VPS / Cloudflare 版通用）**
-  1. 在 iPhone App Store 免费下载开源应用 **Bark**，打开后复制页面上你的专属 Key（或 `https://api.day.app/你的Key`）；
-  2. 在日历右上角点击 **「提醒设置」** → 打开 **「iPhone Bark 锁屏推送」** 开关 → 粘贴 Key → 点击 **「测试」**，iPhone 会立刻收到锁屏响铃通知！之后所有设了提醒的工作计划到点都会自动推到手机。
-- **方式二：iOS 原生 Web Push（免装 Bark，适合绑定 HTTPS 域名的 Cloudflare / VPS 版）**
-  1. 将日历网页从 iPhone Safari **添加到主屏幕**（需 iOS 16.4+）；
-  2. 从主屏幕打开「行历」图标 → 点击右上角 **「提醒设置」** → 在第 3 项点击 **「订阅当前设备」** 并允许通知权限 → 保存即可。
+1. **打开独立桌面日历窗口**：双击 **`1-启动桌面日历(Windows独立窗口).bat`**，自动无黑框启动后台服务并以独立无地址栏窗口打开。
+2. **无黑框后台常驻 / 开机自启**：
+   - 双击 **`2-后台静默运行(关窗口也自动推手机).vbs`** 可直接静默运行；
+   - 双击 **`3-设置Windows开机自启.bat`** 输入 `Y`，即可开机静默自启（关掉日历窗口照样准点推 iPhone）。
+3. **同一 Wi-Fi 下手机访问**：Safari 打开 `http://你的电脑局域网IP:8765`。
+
+---
+
+## 五、 版本 3：部署到云服务器 VPS 或 NAS（Docker / Linux 原生）
+
+- **Docker 一键部署**：
+  ```bash
+  docker compose up -d --build
+  ```
+  默认监听 `8765`，数据库持久化于 `./data/chrono.db`。
+- **Linux 原生部署**：
+  ```bash
+  chmod +x deploy/start_vps.sh
+  ./deploy/start_vps.sh
+  ```
+  `deploy/chrono.service` 与 `deploy/nginx.conf.example` 提供了 systemd 常驻服务与 HTTPS 反向代理模板。
+
+---
+
+## 六、 iPhone (iOS Safari) 使用与自动提醒联动
+
+1. **iOS Safari 添加到主屏幕（推荐）**：用 Safari 打开你的日历域名 → 底部 **「分享 → 添加到主屏幕」**，获得无地址栏的全屏毛玻璃桌面图标（长按任意日期卡片可呼出快捷新建菜单）。
+2. **开启 iPhone 锁屏推送**：
+   - **Bark（最推荐，全版本通用）**：App Store 下载免费开源 **Bark** → 复制 Key → 填入日历右上角 **「提醒设置 → iPhone Bark 锁屏推送」** → 点 **「测试」**。
+   - **iOS 原生 Web Push（免装 Bark，需 HTTPS + iOS 16.4+）**：从主屏幕图标打开「行历」→ **「提醒设置」** → 点 **「订阅当前设备」** 并允许通知权限。

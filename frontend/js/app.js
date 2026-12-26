@@ -904,16 +904,23 @@ function jumpDate(dStr) {
 }
 
 // ==========================================================================
-// Automatic Background Reminder Poller + Dynamic Island + Snooze
+// Automatic Background Reminder Poller (Visibility-Aware to Save CPU/Quota)
 // ==========================================================================
 function startPolling() {
   stopPolling();
-  pollDueReminders();
-  pollTimer = setInterval(pollDueReminders, 12000);
+  if (!document.hidden) pollDueReminders();
+  pollTimer = setInterval(() => {
+    if (!document.hidden) pollDueReminders();
+  }, 30000);
 }
 function stopPolling() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
 }
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && getToken()) {
+    pollDueReminders();
+  }
+});
 
 async function pollDueReminders() {
   if (!getToken()) return;
@@ -1319,28 +1326,6 @@ function goToday() {
 
 function openModal(id) { document.getElementById(id).classList.add("open"); }
 function closeModal(id) { document.getElementById(id).classList.remove("open"); }
-
-// Pointer Specular Reflection
-const stageEl = document.getElementById("calendarStage");
-let rafPending = false;
-stageEl.addEventListener("pointermove", (ev) => {
-  if (rafPending) return;
-  rafPending = true;
-  requestAnimationFrame(() => {
-    rafPending = false;
-    stageEl.querySelectorAll(".day-tile").forEach(tile => {
-      const r = tile.getBoundingClientRect();
-      tile.style.setProperty("--mx", `${ev.clientX - r.left}px`);
-      tile.style.setProperty("--my", `${ev.clientY - r.top}px`);
-    });
-  });
-});
-stageEl.addEventListener("pointerleave", () => {
-  stageEl.querySelectorAll(".day-tile").forEach(tile => {
-    tile.style.setProperty("--mx", "-300px");
-    tile.style.setProperty("--my", "-300px");
-  });
-});
 
 window.addEventListener("click", (e) => {
   if (!e.target.closest("#ctxMenu")) closeCtxMenu();
