@@ -1,4 +1,6 @@
+import datetime
 import json
+import sqlite3
 import smtplib
 import urllib.parse
 import urllib.request
@@ -61,6 +63,16 @@ def _send_smtp(smtp_host_port: str, from_addr: str, smtp_pass: str, to_addr: str
             server.sendmail(from_addr, [to_addr], msg.as_string())
 
 
+def _push_badge(conn, user_id):
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    days = [(today + datetime.timedelta(days=d)).isoformat() for d in (-1, 0, 1)]
+    counts = dict.fromkeys(days, 0)
+    counts.update(conn.execute(
+        "SELECT date, COUNT(*) FROM plans WHERE user_id=? AND date BETWEEN ? AND ? AND done=0 GROUP BY date",
+        (user_id, days[0], days[2])))
+    return {"owner": user_id, "counts": counts}
+
+
 def _send_webpush(user_id: int, payload_json: str, subscription_id: int = 0) -> int:
     try:
         from pywebpush import webpush, WebPushException
@@ -77,6 +89,11 @@ def _send_webpush(user_id: int, payload_json: str, subscription_id: int = 0) -> 
             "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? AND (?=0 OR id=?)",
             (user_id, subscription_id, subscription_id),
         ).fetchall()
+        if subs:
+            try:
+                payload_json = json.dumps({**json.loads(payload_json), "badge": _push_badge(conn, user_id)}, ensure_ascii=False)
+            except sqlite3.Error:
+                pass  # A badge failure must not block a reminder.
         for sub in subs:
             sub_info = {
                 "endpoint": sub["endpoint"],

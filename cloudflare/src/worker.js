@@ -542,14 +542,15 @@ async function restoreBackup(db, user, payload) {
 }
 
 // Read both lists from a consistent D1 snapshot in one round trip.
-async function calendarRows(db, userId, range = null) {
+async function calendarRows(db, userId, range = null, lists = "both") {
   const filter = range ? " AND date BETWEEN ? AND ?" : "";
   const args = range ? [userId, range.from, range.to] : [userId];
-  const [plans, notes] = await db.batch([
-    db.prepare("SELECT * FROM plans WHERE user_id = ?" + filter + " ORDER BY date, time").bind(...args),
-    db.prepare("SELECT * FROM notes WHERE user_id = ?" + filter + " ORDER BY created_at DESC").bind(...args)
-  ]);
-  return { plans: plans.results, notes: notes.results };
+  const plans = db.prepare("SELECT * FROM plans WHERE user_id = ?" + filter + " ORDER BY date, time").bind(...args);
+  const notes = db.prepare("SELECT * FROM notes WHERE user_id = ?" + filter + " ORDER BY created_at DESC").bind(...args);
+  if (lists === "plans") return { plans: (await plans.all()).results, notes: [] };
+  if (lists === "notes") return { plans: [], notes: (await notes.all()).results };
+  const [p, n] = await db.batch([plans, notes]);
+  return { plans: p.results, notes: n.results };
 }
 
 function serializeUser(u) {
@@ -620,7 +621,7 @@ async function notificationTargets(db, userId, cfg, filter = "all") {
     if (filter === "all" ? !cfg[channel + "_enabled"] : filter !== channel) continue;
     if (channel === "webpush") {
       const { results } = await db.prepare(
-        "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?"
+        "SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?"
       ).bind(userId).all();
       for (const sub of results) targets.push({ channel, sub });
     } else {
@@ -636,6 +637,18 @@ function postJson(url, payload, headers = {}) {
     headers: { "Content-Type": "application/json; charset=utf-8", ...headers },
     body: JSON.stringify(payload)
   });
+}
+
+// Web Push already wakes the installed app. The device chooses its own local date.
+async function pushBadge(db, owner) {
+  const now = Date.now();
+  const days = [-1,0,1].map(d => new Date(now + d*86400000).toISOString().slice(0,10));
+  const counts = Object.fromEntries(days.map(d => [d,0]));
+  const { results } = await db.prepare(
+    "SELECT date, COUNT(*) AS n FROM plans WHERE user_id=? AND date BETWEEN ? AND ? AND done=0 GROUP BY date"
+  ).bind(owner,days[0],days[2]).all();
+  for (const row of results) counts[row.date] = row.n;
+  return { owner, counts };
 }
 
 async function sendNotification(db, cfg, plan, appOrigin, { channel, sub }) {
@@ -661,7 +674,8 @@ async function sendNotification(db, cfg, plan, appOrigin, { channel, sub }) {
       }
       case "webpush": {
         if (!sub) return invalid;
-        const message = JSON.stringify({ id: plan.id || "test", title, body: `${plan.date} · ${plan.title}`, date: plan.date });
+        const badge = await pushBadge(db, sub.user_id).catch(() => undefined);
+        const message = JSON.stringify({ id: plan.id || "test", title, body: `${plan.date} · ${plan.title}`, date: plan.date, badge });
         response = await sendNativeWebPush(sub, message, await ensureVapidKeys(db));
         if (response.status === 404 || response.status === 410) {
           await db.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(sub.id).run();
@@ -818,7 +832,7 @@ async function deliverQueued(db, appOrigin, now) {
     const cfg = row && notificationSettings(row);
     let result = { error: "cancelled" };
     if (row && cfg[row.channel + "_enabled"]) {
-      const sub = row.sub_id && { id: row.sub_id, endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth };
+      const sub = row.sub_id && { id: row.sub_id, user_id: row.user_id, endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth };
       result = await sendNotification(db, cfg, serializePlan(row), appOrigin, { channel: row.channel, sub });
     }
     const delay = result.retry && RETRY_SECONDS[job.attempts];
@@ -988,14 +1002,51 @@ export default {
       // Authenticated Routes Below
       const user = await requireUser(request, db);
 
-      if (path === "/api/bootstrap" && method === "GET") {
+      if (path === "/api/holiday-feed" && method === "GET") {
+        const region = url.searchParams.get("region"), year = Number(url.searchParams.get("year"));
+        if (!["CN","HK"].includes(region) || !Number.isInteger(year) || year < 2023 ||
+            year > new Date().getUTCFullYear() + 1) invalid("假期地区或年份无效");
+        const source = region === "CN"
+          ? `https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/${year}.json`
+          : "https://www.1823.gov.hk/common/ical/sc.json";
+        try {
+          const res = await fetch(source, { signal: AbortSignal.timeout(6500), redirect: "error",
+            cf: { cacheTtl: 86400, cacheEverything: true } });
+          if (!res.ok) throw Error("missing");
+          return jsonRes(await res.json());
+        } catch { return jsonRes({ detail: "暂未取得全年公告" }, 503); }
+      }
+
+      if (path === "/api/settings/holidays" && method === "PUT") {
+        const { mask } = await request.json();
+        if (!Number.isInteger(mask) || mask < 0 || mask > 31) invalid("假期选项无效");
+        await db.prepare("INSERT OR REPLACE INTO system_config(key,value) VALUES (?,?)")
+          .bind("holidays:" + user.id, String(mask)).run();
+        return jsonRes({ mask });
+      }
+
+      if (path === "/api/todo-count" && method === "GET") {
+        const date = requireDate(url.searchParams.get("date"));
+        const row = await db.prepare("SELECT count(*) AS n FROM plans WHERE user_id=? AND date=? AND done=0")
+          .bind(user.id,date).first();
+        return jsonRes({ count: row.n });
+      }
+
+      if ((path === "/api/bootstrap" || path === "/api/calendar/export") && method === "GET") {
         const from = url.searchParams.get("from"), to = url.searchParams.get("to");
         const ranged = from !== null || to !== null;
         if (ranged && requireDate(from) > requireDate(to)) invalid("日期范围无效");
         const range = ranged ? { from, to } : undefined;
-        const { plans, notes } = await calendarRows(db, user.id, range);
+        const exporting = path === "/api/calendar/export";
+        const lists = exporting ? url.searchParams.get("lists") : "both";
+        if (!["both", "plans", "notes"].includes(lists)) invalid("导出内容无效");
+        const { plans, notes } = await calendarRows(db, user.id, range, lists);
+        const profile = exporting ? undefined : serializeUser(user);
+        if (profile && url.searchParams.has("preferences")) {
+          profile.holiday_mask = Number(await getConfig(db, "holidays:" + user.id, "25"));
+        }
         return jsonRes({
-          user: serializeUser(user),
+          user: profile,
           range,
           plans: plans.map(serializePlan),
           notes: notes.map(serializeNote)
@@ -1304,6 +1355,7 @@ export default {
             db.prepare("DELETE FROM plans WHERE user_id = ?").bind(targetId),
             db.prepare("DELETE FROM notes WHERE user_id = ?").bind(targetId),
             db.prepare("DELETE FROM push_subscriptions WHERE user_id = ?").bind(targetId),
+            db.prepare("DELETE FROM system_config WHERE key = ?").bind("holidays:" + targetId),
             db.prepare("DELETE FROM users WHERE id = ?").bind(targetId)
           ]);
           return jsonRes({ ok: true });

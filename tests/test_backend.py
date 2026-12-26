@@ -49,6 +49,25 @@ class CalendarTests(unittest.TestCase):
     def register(self, name="admin"):
         self.token = self.api("auth/register", {"username": name, "password": "test12345"})["token"]
 
+    def test_export_holidays_and_badge(self):
+        self.register()
+        date = "2026-10-01"
+        plan = self.api("plans", {"date": date, "title": "review"})["plan"]
+        self.api("notes", {"date": "2026-10-02", "content": "later"})
+        self.assertEqual(self.api("todo-count?date=" + date)["count"], 1)
+        self.api("plans/" + plan["id"] + "/toggle", {})
+        self.assertEqual(self.api("todo-count?date=" + date)["count"], 0)
+        data = self.api(f"calendar/export?from={date}&to={date}&lists=both")
+        self.assertNotIn("user", data)
+        self.assertTrue(data["plans"][0]["done"])
+        self.assertEqual(data["notes"], [])
+        self.assertEqual(self.api("calendar/export?lists=notes")["plans"], [])
+        self.api("calendar/export?lists=plans&from=2026-02-30&to=2027-01-01", status=400)
+        self.api("settings/holidays", {"mask": True}, method="PUT", status=400)
+        self.api("settings/holidays", {"mask": 0}, method="PUT")
+        self.assertEqual(self.api("bootstrap?preferences=1")["user"]["holiday_mask"], 0)
+        self.api("holiday-feed?region=other&year=2026", status=400)
+
     def test_concurrent_first_user(self):
         with ThreadPoolExecutor(max_workers=5) as pool:
             def signup(i):

@@ -5,6 +5,36 @@ import { createApp } from "./worker-helpers.mjs";
 
 const sample = { date: "2030-05-01", title: "季度复盘", time: "09:00", remind: "15" };
 
+test("calendar exports, badge counts and regional settings stay scoped to their owner", async () => {
+  const {api} = await createApp();
+  const {plan} = await api("plans", sample);
+  await api("notes",{date:"2030-04-30",content:"earlier"});
+  const tasks = "todo-count?date=" + sample.date;
+  assert.equal((await api(tasks)).count,1);
+  const single = await api("calendar/export?lists=both&from=2030-05-01&to=2030-05-01");
+  assert.equal(single.plans[0].id,plan.id);
+  assert.deepEqual(single.notes,[]);
+  assert.ok(!("user" in single));
+  assert.equal((await api("calendar/export?lists=notes")).plans.length,0);
+  assert.equal((await api("calendar/export?lists=plans")).notes.length,0);
+  for (const path of ["calendar/export?lists=invalid","calendar/export?lists=both&from=2030-01-01",
+    "todo-count?date=2026-02-29","holiday-feed?region=US&year=2026","holiday-feed?region=CN&year=9999"]) {
+    await assert.rejects(api(path),{status:400});
+  }
+  for (const mask of [-1,32,null,"7",true]) await assert.rejects(api("settings/holidays",{mask},"PUT"),{status:400});
+  await api("settings/holidays",{mask:0},"PUT");
+  assert.equal((await api("bootstrap?preferences=1")).user.holiday_mask,0);
+  const user = {username:"other",password:randomUUID()};
+  await api("admin/users",user);
+  const {token} = await api("auth/login",user);
+  const read = path=>api(path,undefined,"GET",token);
+  assert.equal((await read("bootstrap?preferences=1")).user.holiday_mask,25);
+  assert.deepEqual(await read("calendar/export?lists=both"),{plans:[],notes:[]});
+  assert.equal((await read(tasks)).count,0);
+  await api("plans/"+plan.id+"/toggle",{});
+  assert.equal((await api(tasks)).count,0);
+});
+
 test("initial setup admits one administrator, even with concurrent requests", async () => {
   const {api, sqlite} = await createApp({register:false});
   const results = await Promise.allSettled(["first", "second"].map(username =>

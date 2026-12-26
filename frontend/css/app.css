@@ -1564,3 +1564,103 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
   line-height: 1.5;
   padding: 6px 8px;
 }
+
+/* Calendar overlays, region keys and today's outstanding plans */
+.capsule-action { position: relative; }
+#todayCount {
+  position: absolute; right: -6px; top: -8px; z-index: 2;
+  min-width: 16px; padding: 0 4px; border-radius: 12px; background: #df3048;
+  font: 700 10px/16px system-ui; color: white; box-shadow: 0 0 0 1.5px white;
+}
+.holidays-btn { color: var(--accent); }
+[data-region=CN] { --region: #175bcc; --tint: #e1efff; }
+[data-region=HK] { --region: #793abd; --tint: #f0e6ff; }
+[data-region=US] { --region: #ae490a; --tint: #ffead6; }
+.holiday-markers, #holidayStrip:not([hidden]) {
+  display: flex; gap: 3px; align-items: center; flex: none; min-width: 0;
+}
+#holidayStrip:not([hidden]) { flex-wrap: wrap; justify-content: center; gap: 4px; }
+.holiday-tag {
+  min-width: 0; border-radius: 6px; background: var(--tint); color: var(--region);
+  font-size: 12px; line-height: 1.45; padding: 3px 7px; overflow-wrap: anywhere;
+}
+.holiday-markers .holiday-tag {
+  display: flex; align-items: baseline; font-size: 10.5px; padding: 1px 4px;
+  white-space: nowrap; overflow: hidden; gap: 3px;
+}
+.holiday-markers i { font-style: normal; overflow: hidden; text-overflow: ellipsis; }
+.holiday-markers.multiple .holiday-tag { gap: 0; }
+.holiday-markers.multiple i { display: none; }
+@media (min-width:1041px) and (max-width:1180px) {
+  .topbar .seg-pill { padding-inline: 8px; }
+  .topbar .search-host { min-width: 128px; }
+}
+@media (max-width: 700px) {
+  .holiday-markers { justify-content: center; gap: 4px; }
+  .holiday-markers .holiday-tag {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--region); padding: 0;
+  }
+  .holiday-markers .holiday-tag > * { display: none; }
+  .compact-month #holidayStrip { display: none; }
+}
+@media (max-width: 560px) {
+  .top-cluster:first-child .seg-pill { padding-inline: clamp(7px, 2.6vw, 14px); }
+  .topbar .period-host .nav-circle { flex: none; }
+}
+@media (min-width: 701px) and (max-width: 1100px) {
+  .holiday-markers .holiday-tag { gap: 0; }
+  .holiday-markers .holiday-tag i { display: none; }
+}
+@media (min-width:1041px) and (max-height:800px) {
+  .holiday-markers { position: absolute; right: 4px; bottom: 2px; z-index: 5; }
+  .holiday-markers .holiday-tag { padding: 0; font-size: 0; width: 5px; height: 5px; background: var(--region); }
+}
+#holidayModal, #excelModal { z-index: 1850; padding: 12px; }
+#holidayModal .liquid-modal { max-height: 90dvh; gap: 10px; }
+#holidayModal .liquid-modal > :not(#holidayList), #excelForm > * { flex-shrink: 0; }
+.holiday-nav { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
+.holiday-nav .f-ctrl, #excelDates > *, #excelDates input { min-width: 0; }
+.holiday-nav button:disabled, #excelForm button:disabled { opacity: .55; }
+.region-switches { display: flex; gap: 6px; }
+.region-switches button {
+  border-radius: 14px; border: 1px solid var(--tile-border); flex: 1; background: var(--input-surface);
+  padding: 8px 0; color: var(--text-2); font: 650 12px/1.4 system-ui; cursor: pointer;
+}
+.region-switches button::before {
+  content: ""; display: inline-block; vertical-align: 1px; margin-right: 5px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--region);
+}
+.region-switches [aria-pressed=true] { color: var(--region); border-color: currentColor; background: var(--tint); font-weight: 700; }
+.option-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+.option-line label, #excelForm .channel-card label { display: flex; gap: 5px; align-items: center; padding-block: 4px; font-size: 12px; }
+#holidaySaveState { margin-left: auto; }
+#holidayStatus:empty { display: none; }
+#holidayList { min-height: 100px; overflow-y: auto; background: var(--input-surface); border: 1px solid var(--tile-border); border-radius: 14px; }
+.holiday-row {
+  display: grid; grid-template-columns: 64px repeat(var(--regions), minmax(0, 1fr));
+  width: 100%; align-items: center; padding: 6px; gap: 4px; border: none;
+  background: transparent; color: var(--text-3); font-size: 12px; font-family: inherit; text-align: center;
+}
+button.holiday-row { cursor: pointer; border-top: 1px solid var(--divider); }
+button.holiday-row:is(:hover,.current) { background: var(--spotlight-color); }
+.holiday-row > :first-child { font-weight: 700; color: var(--text-1); }
+.holiday-row small { display: block; font-size: 10.5px; font-weight: 500; color: var(--text-3); }
+.holiday-head { position: sticky; top: 0; background: #f1f4ff; padding-block: 10px; }
+.holiday-row [data-region] { color: var(--region); overflow-wrap: anywhere; }
+.holiday-row span[data-region] { background: var(--tint); border-radius: 7px; padding: 6px 3px; }
+#excelPeriods button { flex: 1; padding: 7px 2px; }
+#excelForm input, #holidayModal input { accent-color: var(--accent); }
+#excelDates input { appearance: none; min-height: 37px; }
+#excelStatus a, #holidayFoot a { color: var(--accent); }
+@media (max-width: 600px) {
+  #holidayModal .liquid-modal, #excelForm, #accountModal .liquid-modal { padding: 14px; }
+  #holidayModal .f-ctrl { padding: 7px 4px; font-size: 14px; }
+  #holidayModal .btn-cancel { padding-inline: 10px; }
+  .holiday-row { grid-template-columns: 47px repeat(var(--regions), minmax(0,1fr)); padding-inline: 3px; }
+  #excelDates, #accountModal .grid-2 { grid-template-columns: 1fr; }
+  #accountModal .channel-card { flex-shrink: 0; min-width: 0; }
+  #excelForm .channel-card { padding-inline: 9px; }
+}
+@media (max-height: 460px) {
+  #holidayList { min-height: 145px; }
+}

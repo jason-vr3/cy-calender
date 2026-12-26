@@ -106,7 +106,7 @@
             <button class="nav-circle" onclick="shiftPeriod(1)" title="下一页">
               <svg class="ico" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
             </button>
-            <button class="capsule-action" onclick="goToday()">今天</button>
+            <button class="capsule-action" onclick="goToday()">今天<span id="todayCount" hidden></span></button>
           </div>
 
           <!-- Mini Year-Month & Mini Calendar Dropdown -->
@@ -135,6 +135,7 @@
         <div class="liquid-capsule">
           <button class="seg-pill active" id="btnMonth" onclick="setView('month')">月视图</button>
           <button class="seg-pill" id="btnWeek" onclick="setView('week')">周视图</button>
+          <button class="seg-pill holidays-btn" id="btnHolidays" onclick="openHolidays()" title="全年假期一览与显示设置">假期</button>
         </div>
       </div>
 
@@ -189,6 +190,7 @@
           <div class="wk-end">周日</div>
         </div>
         <div id="matrixGrid" class="matrix-grid"></div>
+        <div id="holidayStrip" hidden></div>
       </section>
 
       <aside class="side-stack">
@@ -404,7 +406,7 @@
           <div class="ch-top">
             <div>
               <div class="ci-title">3. iOS Safari 主屏幕 / 桌面原生 Web Push</div>
-              <div class="ci-sub">iPhone 请先用 Safari 添加到主屏幕。订阅设备并允许通知后，点击下方「保存配置」启用推送。</div>
+              <div class="ci-sub">iPhone 请从 Safari 添加到主屏幕，从图标打开后订阅并允许通知，保存配置。系统允许标记时，图标会显示今天未完成的计划数。</div>
             </div>
             <label class="ios-toggle"><input id="cfgWebpushOn" type="checkbox" /><span class="tg-track"></span></label>
           </div>
@@ -539,9 +541,10 @@
 
       <!-- Cross-Deployment Data Portability (Windows <-> VPS <-> Cloudflare) -->
       <div class="channel-card">
-        <div class="ci-title">单机 / VPS / Cloudflare 数据一键备份与迁移</div>
-        <div class="ci-sub">导出 JSON 备份文件后，可在本地版、VPS 版和 Cloudflare 版之间一键无损迁移全部计划与随手记</div>
+        <div class="ci-title">数据导出与备份迁移</div>
+        <div class="ci-sub">Excel 可按日期导出计划、随手记和汇总。跨设备迁移或恢复请用 JSON 备份。</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" id="btnExcel" class="btn-save" onclick="openExcel()">导出 Excel</button>
           <button type="button" class="btn-cancel" onclick="exportBackupJson()">导出 JSON 备份</button>
           <label class="btn-cancel" style="display:inline-flex;align-items:center;cursor:pointer;">
             导入 JSON 恢复
@@ -574,6 +577,67 @@
     </div>
   </div>
 
+  <div id="holidayModal" class="modal-overlay" onclick="if(event.target===this) closeModal('holidayModal')">
+    <section class="liquid-modal wide" role="dialog" aria-modal="true" aria-labelledby="holidayTitle">
+      <div class="lm-head">
+        <h3 id="holidayTitle">全年假期一览</h3>
+        <button class="nav-circle" aria-label="关闭" onclick="closeModal('holidayModal')">✕</button>
+      </div>
+      <div class="holiday-nav">
+        <select id="holidayYear" class="f-ctrl" aria-label="年份"></select>
+        <select id="holidayMonth" class="f-ctrl" aria-label="月份"></select>
+        <button class="btn-cancel" id="exportHolidays">导出 Excel</button>
+      </div>
+      <div id="holidayRegions" class="region-switches">
+        <button data-region="CN">中国内地</button>
+        <button data-region="HK">中国香港</button>
+        <button data-region="US">美国联邦</button>
+      </div>
+      <div class="option-line">
+        <label><input id="showWork" type="checkbox"> 内地补班</label>
+        <label><input id="showObserved" type="checkbox"> 补假及补休</label>
+        <span class="ci-sub" id="holidaySaveState" role="status"></span>
+      </div>
+      <div id="holidayStatus" class="ci-sub"></div>
+      <div id="holidayList"></div>
+      <div class="ci-sub" id="holidayFoot">点日期跳转 · 地区多选会同步到日历，不改变工作日提醒</div>
+    </section>
+  </div>
+
+  <div id="excelModal" class="modal-overlay" onclick="if(event.target===this) closeModal('excelModal')">
+    <form class="liquid-modal" role="dialog" aria-modal="true" aria-labelledby="excelTitle" id="excelForm">
+      <div class="lm-head"><h3 id="excelTitle">导出 Excel 工作簿</h3>
+        <button type="button" class="nav-circle" aria-label="关闭" onclick="closeModal('excelModal')">✕</button>
+      </div>
+      <div class="liquid-capsule" id="excelPeriods">
+        <button type="button" class="seg-pill" data-period="week">本周</button>
+        <button type="button" class="seg-pill" data-period="month">本月</button>
+        <button type="button" class="seg-pill" data-period="year">本年</button>
+        <button type="button" class="seg-pill" data-period="all">全部</button>
+        <button type="button" class="seg-pill" data-period="custom">自定义</button>
+      </div>
+      <div class="grid-2" id="excelDates">
+        <label class="f-group">开始日期<input class="f-ctrl" id="excelFrom" type="date" required></label>
+        <label class="f-group">结束日期<input class="f-ctrl" id="excelTo" type="date" required></label>
+      </div>
+      <div class="channel-card">
+        <div class="ci-title">工作表与内容</div>
+        <div class="grid-2">
+          <label><input id="xlsPlans" type="checkbox" checked> 工作计划</label>
+          <label><input id="xlsNotes" type="checkbox" checked> 随手记</label>
+          <label><input id="xlsDone" type="checkbox" checked> 包含已完成</label>
+          <label><input id="xlsSummary" type="checkbox" checked> 统计汇总</label>
+        </div>
+        <div class="ci-sub">仅导出当前账号。汇总按所选内容统计，恢复数据请用 JSON 备份。</div>
+      </div>
+      <div id="excelStatus" class="ci-sub" role="status"></div>
+      <div class="lm-foot"><button type="button" class="btn-cancel" onclick="closeModal('excelModal')">关闭</button>
+        <button class="btn-save" type="submit" id="excelSave">导出 .xlsx</button></div>
+    </form>
+  </div>
+
+  <script src="/js/holidays.js"></script>
+  <script src="/js/calendar-tools.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

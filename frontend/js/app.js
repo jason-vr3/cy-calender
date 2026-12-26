@@ -20,66 +20,30 @@ const REPEAT_LABELS = {
   "yearly": "每年"
 };
 
-// Built-in Solar Terms, Festivals & Official Holiday Adjustments (2025-2028)
+// Cultural labels are independent of official holidays and makeup workdays.
 const FESTIVALS = {
-  "2026-01-01": { fest: "元旦", badge: "rest" },
-  "2026-01-02": { badge: "rest" },
-  "2026-01-03": { badge: "rest" },
-  "2026-01-04": { badge: "work" },
-  "2026-02-15": { badge: "rest" },
-  "2026-02-16": { fest: "除夕", badge: "rest" },
-  "2026-02-17": { fest: "春节", badge: "rest" },
-  "2026-02-18": { badge: "rest" },
-  "2026-02-19": { badge: "rest" },
-  "2026-02-20": { badge: "rest" },
-  "2026-02-21": { badge: "rest" },
-  "2026-02-22": { badge: "rest" },
-  "2026-02-23": { badge: "rest" },
-  "2026-02-28": { badge: "work" },
-  "2026-04-04": { badge: "rest" },
-  "2026-04-05": { fest: "清明", badge: "rest" },
-  "2026-04-06": { badge: "rest" },
-  "2026-05-01": { fest: "劳动节", badge: "rest" },
-  "2026-05-02": { badge: "rest" },
-  "2026-05-03": { badge: "rest" },
-  "2026-05-04": { badge: "rest" },
-  "2026-05-05": { badge: "rest" },
-  "2026-05-09": { badge: "work" },
-  "2026-06-19": { fest: "端午", badge: "rest" },
-  "2026-06-20": { badge: "rest" },
-  "2026-06-21": { badge: "rest" },
-  "2026-09-25": { fest: "中秋", badge: "rest" },
-  "2026-09-26": { badge: "rest" },
-  "2026-09-27": { badge: "rest" },
-  "2026-10-01": { fest: "国庆", badge: "rest" },
-  "2026-10-02": { badge: "rest" },
-  "2026-10-03": { badge: "rest" },
-  "2026-10-04": { badge: "rest" },
-  "2026-10-05": { badge: "rest" },
-  "2026-10-06": { badge: "rest" },
-  "2026-10-07": { badge: "rest" },
-  "2026-10-10": { badge: "work" },
-  "2026-12-21": { fest: "冬至" },
-  "2026-12-24": { fest: "平安夜" },
-  "2026-12-25": { fest: "圣诞" },
-  "2027-01-01": { fest: "元旦", badge: "rest" },
-  "2027-01-02": { badge: "rest" },
-  "2027-01-03": { badge: "rest" },
-  "2027-01-05": { fest: "小寒" },
-  "2027-01-20": { fest: "大寒" },
-  "2027-02-04": { fest: "立春" },
-  "2027-02-05": { fest: "除夕", badge: "rest" },
-  "2027-02-06": { fest: "春节", badge: "rest" },
-  "2027-02-07": { badge: "rest" },
-  "2027-02-08": { badge: "rest" },
-  "2027-02-09": { badge: "rest" },
-  "2027-02-10": { badge: "rest" },
-  "2027-02-11": { badge: "rest" },
-  "2027-04-05": { fest: "清明", badge: "rest" },
-  "2027-05-01": { fest: "劳动节", badge: "rest" },
-  "2027-06-09": { fest: "端午", badge: "rest" },
-  "2027-09-15": { fest: "中秋", badge: "rest" },
-  "2027-10-01": { fest: "国庆", badge: "rest" }
+  "2026-01-01": "元旦",
+  "2026-02-16": "除夕",
+  "2026-02-17": "春节",
+  "2026-04-05": "清明",
+  "2026-05-01": "劳动节",
+  "2026-06-19": "端午",
+  "2026-09-25": "中秋",
+  "2026-10-01": "国庆",
+  "2026-12-21": "冬至",
+  "2026-12-24": "平安夜",
+  "2026-12-25": "圣诞",
+  "2027-01-01": "元旦",
+  "2027-01-05": "小寒",
+  "2027-01-20": "大寒",
+  "2027-02-04": "立春",
+  "2027-02-05": "除夕",
+  "2027-02-06": "春节",
+  "2027-04-05": "清明",
+  "2027-05-01": "劳动节",
+  "2027-06-09": "端午",
+  "2027-09-15": "中秋",
+  "2027-10-01": "国庆"
 };
 
 const CN_M = ["正月","二月","三月","四月","五月","六月","七月","八月","九月","十月","冬月","腊月"];
@@ -133,6 +97,7 @@ function dataChanged() {
   regionRequest?.abort();
   regionRequest = null;
   indexDates();
+  syncBadge();
   renderAll();
 }
 
@@ -150,11 +115,12 @@ function coversMonth(range) {
     range.to >= dateString(new Date(curY, curM + 1, 6)));
 }
 
-async function loadCalendar() {
+async function loadCalendar(preferences = false) {
   regionRequest?.abort();
   const request = regionRequest = new AbortController();
   try {
     const params = new URLSearchParams(currentRange());
+    if (preferences) params.set("preferences", "1");
     const data = await api("/api/bootstrap?" + params, { signal: request.signal });
     if (request.signal.aborted) return false;
     loadedRange = data.range || null;
@@ -280,7 +246,7 @@ let lunarFormatter;
 const lunarCache = new Map();
 function lunarOf(dObj, dStr) {
   if (lunarCache.has(dStr)) return lunarCache.get(dStr);
-  const f = FESTIVALS[dStr] || {};
+  const festival = FESTIVALS[dStr] || "";
   try {
     lunarFormatter ||= new Intl.DateTimeFormat("zh-CN-u-ca-chinese", { month: "numeric", day: "numeric" });
     const parts = lunarFormatter.formatToParts(dObj);
@@ -293,7 +259,7 @@ function lunarOf(dObj, dStr) {
     const mi = (parseInt(mr.replace(/[^\d]/g, ""), 10) || 1) - 1;
     const ms = leap + (CN_M[mi] || "");
     const ds = CN_D[dn] || "";
-    let lunarFest = f.fest || "";
+    let lunarFest = festival;
     if (!lunarFest) {
       if (ms === "正月" && dn === 1) lunarFest = "春节";
       else if (ms === "正月" && dn === 15) lunarFest = "元宵";
@@ -306,14 +272,13 @@ function lunarOf(dObj, dStr) {
     const result = {
       short: lunarFest || (dn === 1 ? ms : ds),
       full: `${ms}${ds}` + (lunarFest ? ` · ${lunarFest}` : ""),
-      isFest: Boolean(lunarFest),
-      badge: f.badge || ""
+      isFest: Boolean(lunarFest)
     };
     if (lunarCache.size >= 366) lunarCache.delete(lunarCache.keys().next().value);
     lunarCache.set(dStr, result);
     return result;
   } catch (e) {
-    return { short: f.fest || "", full: f.fest || "", isFest: Boolean(f.fest), badge: f.badge || "" };
+    return { short: festival, full: festival, isFest: Boolean(festival) };
   }
 }
 
@@ -387,6 +352,7 @@ async function submitAuth(ev) {
 }
 
 function logout() {
+  resetCalendarTools();
   setToken("");
   currentUser = null;
   regionRequest?.abort();
@@ -399,7 +365,7 @@ function logout() {
   loadedRange = activity = null;
   store = { plans: [], notes: [] };
   indexDates();
-  ["accountModal", "settingsModal", "quickModal", "searchPopover", "ymPopover"].forEach(closeModal);
+  ["accountModal", "settingsModal", "quickModal", "searchPopover", "ymPopover", "holidayModal", "excelModal"].forEach(closeModal);
   document.getElementById("liquidIsland").classList.remove("show");
   for (const id of ["matrixGrid", "plansContainer", "notesContainer", "searchResults", "adminUsersList"]) {
     document.getElementById(id).replaceChildren();
@@ -416,9 +382,10 @@ async function bootstrapData() {
     return;
   }
   try {
-    const user = await loadCalendar();
+    const user = await loadCalendar(true);
     if (!user) return;
     currentUser = user;
+    holidayMask = user.holiday_mask ?? 25;
     document.getElementById("authGate").classList.remove("open");
     activity = null;
     if (currentUser.theme && VALID_THEMES.includes(currentUser.theme)) {
@@ -427,6 +394,7 @@ async function bootstrapData() {
     const firstChar = (currentUser.display_name || currentUser.username || "我").slice(0, 1).toUpperCase();
     document.getElementById("userAvatarBtn").textContent = firstChar;
     renderAll();
+    syncBadge();
     startPolling();
   } catch (e) {
     if (e.name !== "AbortError") {
@@ -578,7 +546,7 @@ function selectDate(str) {
 const matrix = document.getElementById("matrixGrid");
 const narrowCalendar = window.matchMedia("(max-width: 700px)");
 narrowCalendar.addEventListener("change", () => {
-  if (currentUser && viewMode === "month") renderMatrix();
+  if (currentUser && viewMode === "month") { renderMatrix(); showSelectedHolidays(); }
 });
 
 function planChip(p, preview = false) {
@@ -639,22 +607,25 @@ window.addEventListener("resize", scheduleListCheck);
 function expandDay(date) {
   const entries = byDate.get(date);
   const tile = matrix.querySelector(".selected");
-  if (!entries || tile?.dataset.date !== date) return;
+  const holidays = holidayLabels(date);
+  if ((!entries && !holidays) || tile?.dataset.date !== date) return;
   const panel = document.createElement("section");
   panel.className = "day-agenda";
   panel.innerHTML = `
     <header><strong>${esc(document.getElementById("activeDateLabel").textContent)}</strong>
       <button type="button">收起</button></header>
     <div class="agenda-list" id="dayEntries">
-      ${entries.plans.map(p => planChip(p)).join("")}
-      ${entries.notes.map(n => `<div class="t-note">${esc(n.content)}</div>`).join("")}
+      ${holidays}
+      ${(entries?.plans || []).map(p => planChip(p)).join("")}
+      ${(entries?.notes || []).map(n => `<div class="t-note">${esc(n.content)}</div>`).join("")}
     </div>
     <button type="button" class="list-toggle" aria-controls="dayEntries" hidden>展开全部</button>`;
-  panel.querySelector("button").onclick = () => panel.remove();
+  panel.querySelector("button").onclick = () => { panel.remove(); showSelectedHolidays(); };
   panel.querySelector(".list-toggle").onclick = () => toggleList(panel);
   let last = tile;
   while (last.nextElementSibling && !last.matches(":nth-child(7n)")) last = last.nextElementSibling;
   last.after(panel);
+  toolEl("holidayStrip").hidden = true;
   updateListToggle(panel);
   panel.scrollIntoView({ block: "nearest" });
 }
@@ -717,6 +688,7 @@ function renderMatrix() {
     }
   }
 
+  loadHolidayYears(new Set(cells.map(c => c.d.getFullYear())));
   cells.forEach(c => {
     const lun = lunarOf(c.d, c.str);
     const dow = c.d.getDay();
@@ -732,8 +704,9 @@ function renderMatrix() {
       (c.str === selDate ? " selected" : "");
 
     tile.dataset.date = c.str;
-    const badge = lun.badge === "rest" ? `<span class="hol-badge hol-rest">休</span>` :
-                  lun.badge === "work" ? `<span class="hol-badge hol-work">班</span>` :
+    const daysOff = Holidays.entries(c.str, holidayMask);
+    const cn = daysOff.find(e => e.region === "CN");
+    const badge = cn ? (cn.work ? '<span class="hol-badge hol-work">班</span>' : '<span class="hol-badge hol-rest">休</span>') :
                   (c.str === TODAY ? `<span class="today-micro">今日</span>` : "");
 
     const stream = dayStream(plans, notes, compact);
@@ -743,6 +716,7 @@ function renderMatrix() {
         <span class="tile-num-wrap"><span class="tile-num">${c.d.getDate()}</span>${badge}</span>
         <span class="tile-lunar ${lun.isFest ? 'fest' : ''}">${lun.short}</span>
       </div>
+      ${holidayMarkers(daysOff)}
       <div class="tile-stream">${stream}</div>
     `;
     grid.appendChild(tile);
@@ -772,6 +746,7 @@ document.getElementById("notesContainer").addEventListener("focusout", ev => {
 });
 
 function renderSideCards() {
+  showSelectedHolidays();
   if (coversMonth(loadedRange)) lastLoadedDate = selDate;
   for (const card of sideCards) {
     if (card.dataset.listDate === selDate) continue;
@@ -1167,7 +1142,8 @@ function refreshToday() {
   const today = dateString(now);
   if (TODAY !== today) {
     TODAY = today;
-    if (currentUser) renderMatrix();
+    syncBadge(true);
+    if (currentUser) { renderMatrix(); showSelectedHolidays(); }
     if (document.getElementById("ymPopover").classList.contains("open")) renderYmPopover();
   }
   clearTimeout(midnightTimer);
@@ -1190,7 +1166,11 @@ function stopPolling() {
 }
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) stopPolling();
-  else if (currentUser) startPolling();
+  else if (currentUser) {
+    const previous = TODAY;
+    startPolling();
+    if (previous === TODAY) { syncBadge(true); loadHolidayYears([curY]); }
+  }
 });
 
 async function pollDueReminders() {
@@ -1401,6 +1381,7 @@ function requestBrowserNotifyPerm() {
     return;
   }
   Notification.requestPermission().then(perm => {
+    if (perm === "granted") syncBadge();
     showToast(perm === "granted" ? "已开启系统弹窗通知权限" : "通知权限未授予，可在浏览器地址栏左侧开启");
   });
 }
@@ -1435,6 +1416,7 @@ async function subscribeCurrentDevicePush() {
       showToast("需要允许通知权限才能订阅 Web Push");
       return;
     }
+    syncBadge();
     const keyRes = await api("/api/push/vapid-public-key");
     if (!keyRes.publicKey) {
       showToast("当前服务端未启用 Web Push 密钥（推荐使用 Bark 推送到 iPhone）");
@@ -1626,7 +1608,11 @@ function goToday() {
 }
 
 function openModal(id) { document.getElementById(id).classList.add("open"); }
-function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+function closeModal(id) {
+  document.getElementById(id).classList.remove("open");
+  if (id === "excelModal" || id === "holidayModal") stopSpreadsheet();
+  if (id === "holidayModal") toolEl("holidayList").replaceChildren();
+}
 
 window.addEventListener("click", (e) => {
   if (!e.target.closest("#ctxMenu")) closeCtxMenu();
@@ -1643,7 +1629,7 @@ window.addEventListener("keydown", (e) => {
     closeCtxMenu();
     closeYmPopover();
     document.getElementById("searchPopover").classList.remove("open");
-    ["quickModal","settingsModal","accountModal"].forEach(closeModal);
+    ["quickModal","settingsModal","accountModal","holidayModal","excelModal"].forEach(closeModal);
   }
 });
 
@@ -1666,6 +1652,7 @@ function renderAll() {
     const requestedDate = selDate;
     loadCalendar().then(user => {
       if (user) {
+        if (loadedRange && TODAY >= loadedRange.from && TODAY <= loadedRange.to) syncBadge();
         const expanded = matrix.querySelector(".day-agenda") && requestedDate === selDate;
         renderMatrix();
         renderSideCards();

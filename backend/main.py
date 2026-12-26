@@ -12,6 +12,7 @@ import secrets
 import threading
 import time
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -259,11 +260,56 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
         # Authenticated Endpoints Below
         user = self._require_user()
 
-        if path == "/api/bootstrap" and method == "GET":
+        if path == "/api/holiday-feed" and method == "GET":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            region = query.get("region", [""])[0]
+            year = query.get("year", [""])[0]
+            if region not in ("CN", "HK") or not re.fullmatch("[0-9]{4}", year) or not 2023 <= int(year) <= datetime.date.today().year + 1:
+                raise ApiError(400, "假期地区或年份无效")
+            url = (f"https://raw.githubusercontent.com/NateScarlet/holiday-cn/master/{year}.json"
+                   if region == "CN" else "https://www.1823.gov.hk/common/ical/sc.json")
+            try:
+                with urllib.request.urlopen(url, timeout=6) as response:
+                    data = json.loads(response.read(256 * 1024))
+            except (OSError, ValueError):
+                raise ApiError(503, "暂未取得全年公告")
+            self._send_json(data)
+            return
+
+        if path == "/api/settings/holidays" and method == "PUT":
+            mask = self._read_json().get("mask")
+            if type(mask) is not int or not 0 <= mask <= 31:
+                raise ApiError(400, "假期选项无效")
+            conn = get_conn()
+            try:
+                set_config(conn, f"holidays:{user['id']}", str(mask))
+                conn.commit()
+            finally:
+                conn.close()
+            self._send_json({"mask": mask})
+            return
+
+        if path == "/api/todo-count" and method == "GET":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            date = require_date(query.get("date", [""])[0])
+            conn = get_conn()
+            try:
+                count = conn.execute("SELECT count(*) FROM plans WHERE user_id=? AND date=? AND done=0",
+                                     (user["id"], date)).fetchone()[0]
+                self._send_json({"count": count})
+            finally:
+                conn.close()
+            return
+
+        if path in ("/api/bootstrap", "/api/calendar/export") and method == "GET":
             query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
             where = "WHERE user_id = ?"
             params = [user["id"]]
-            result = {"user": serialize_user(user)}
+            exporting = path == "/api/calendar/export"
+            lists = query.get("lists", [""])[0] if exporting else "both"
+            if lists not in ("plans", "notes", "both"):
+                raise ApiError(400, "导出内容无效")
+            result = {} if exporting else {"user": serialize_user(user)}
             if "from" in query or "to" in query:
                 start = require_date(query.get("from", [None])[0])
                 end = require_date(query.get("to", [None])[0])
@@ -274,9 +320,12 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
                 result["range"] = {"from": start, "to": end}
             conn = get_conn()
             try:
-                plans = conn.execute(f"SELECT * FROM plans {where} ORDER BY date, time", params)
+                conn.execute("BEGIN")
+                if not exporting and "preferences" in query:
+                    result["user"]["holiday_mask"] = int(get_config(conn, f"holidays:{user['id']}", "25"))
+                plans = [] if lists == "notes" else conn.execute(f"SELECT * FROM plans {where} ORDER BY date, time", params)
                 result["plans"] = [serialize_plan(r) for r in plans]
-                notes = conn.execute(f"SELECT * FROM notes {where} ORDER BY created_at DESC", params)
+                notes = [] if lists == "plans" else conn.execute(f"SELECT * FROM notes {where} ORDER BY created_at DESC", params)
                 result["notes"] = [serialize_note(r) for r in notes]
                 self._send_json(result)
             finally:
@@ -714,6 +763,7 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
                 raise ApiError(400, "不能删除当前管理员自身账号")
             conn = get_conn()
             try:
+                conn.execute("DELETE FROM system_config WHERE key = ?", (f"holidays:{uid}",))
                 conn.execute("DELETE FROM users WHERE id = ?", (uid,))
                 conn.commit()
                 self._send_json({"ok": True})

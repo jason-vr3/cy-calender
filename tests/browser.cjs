@@ -28,6 +28,13 @@ async function run() {
     await db.prepare("INSERT INTO system_config(key,value) VALUES('existing','keep')").run();
     browser = await chromium.launch({channel:"chrome",headless:true});
     const page = await browser.newPage({viewport:{width:1440,height:900}});
+    await page.addInitScript(()=>{
+      window.badgeCalls = [];
+      Object.defineProperties(navigator,{
+        setAppBadge:{value:async n=>window.badgeCalls.push(n)},
+        clearAppBadge:{value:async()=>window.badgeCalls.push(0)}
+      });
+    });
     page.on("pageerror", err => errors.push(err.message));
     page.on("response", res => { if (res.status() >= 500) errors.push(res.url()+" HTTP "+res.status()); });
     page.setDefaultTimeout(8000);
@@ -239,12 +246,60 @@ async function run() {
       const name=(await caches.keys()).find(k=>k.startsWith("chrono-glass-"));
       const keys=await (await caches.open(name)).keys();
       return [!!navigator.serviceWorker.controller,keys.length,keys.some(k=>k.url.includes("?"))];
-    }),[true,6,false]);
+    }),[true,8,false]);
+    const download = async (selector,name) => {
+      const pending = page.waitForEvent("download");
+      await page.click(selector);
+      const file = await pending;
+      assert.match(file.suggestedFilename(),/\.xlsx$/);
+      assert.equal(fs.readFileSync(await file.path()).subarray(0,4).toString("hex"), "504b0304");
+      if (process.env.EXPORT_TEST_DIR) await file.saveAs(path.resolve(process.env.EXPORT_TEST_DIR,name+".xlsx"));
+    };
+    assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>r.name.endsWith("xlsx.js"))),false);
+    await request("notes",{date:"2027-02-28",content:"=1+1"});
+    await page.click("#userAvatarBtn");
+    await page.click("#btnExcel");
+    await page.click('#excelPeriods [data-period="all"]');
+    await download("#excelSave","calendar");
+    await page.click('#excelPeriods [data-period="custom"]');
+    await page.fill("#excelFrom","2027-02-28");
+    await page.fill("#excelTo","2027-02-28");
+    await page.uncheck("#xlsPlans");
+    await download("#excelSave","notes");
+    await page.click("#excelModal .btn-cancel");
+    await page.setViewportSize({width:390,height:844});
+    await page.click("#btnHolidays");
+    await page.selectOption("#holidayYear","2026");
+    for (const region of ["HK","US"]) await page.click('#holidayRegions [data-region="'+region+'"]');
+    await page.waitForFunction(()=>document.querySelector("#holidaySaveState").textContent==="已保存");
+    assert.equal((await request("bootstrap?preferences=1")).user.holiday_mask,31);
+    await download("#exportHolidays","holidays");
+    await page.selectOption("#holidayMonth","10");
+    assert.equal(await page.locator('#holidayList [data-day="2026-10-01"] [data-region]').count(),2);
+    await page.click('#holidayList [data-day="2026-10-01"]');
+    await page.waitForSelector('[data-date="2026-10-01"].selected');
+    await page.waitForFunction(()=>!regionRequest);
+    assert.equal(await page.locator(".day-agenda .holiday-tag, #holidayStrip:visible .holiday-tag").count(),2);
+    console.log("PASS lazy XLSX, range selection, holiday comparison, saved regions and mobile jump");
+    await page.setViewportSize({width:1440,height:900});
     await page.clock.setFixedTime(new Date("2027-03-01T09:00:00"));
     await page.evaluate(()=>{refreshToday();goToday()});
+    await page.waitForFunction(()=>!regionRequest);
     assert.equal(await page.getAttribute(".day-tile.is-today","data-date"),"2027-03-01");
     assert.equal(await page.getAttribute(".day-tile.selected","data-date"),"2027-03-01");
+    await page.fill("#quickPlanInput","今天的任务");
+    await page.press("#quickPlanInput","Enter");
+    await page.waitForFunction(()=>badgeCalls.at(-1)===1);
+    assert.equal(await page.textContent("#todayCount"),"1");
+    await page.click('[data-date="2027-03-02"]');
+    assert.equal(await page.textContent("#todayCount"),"1");
+    await page.click(".capsule-action");
+    await page.click(".check-orb");
+    await page.waitForFunction(()=>badgeCalls.at(-1)===0 && document.querySelector("#todayCount").hidden);
+    await page.click(".check-orb");
+    await page.waitForFunction(()=>badgeCalls.at(-1)===1);
     await page.evaluate(()=>logout());
+    assert.equal(await page.evaluate(()=>badgeCalls.at(-1)),0);
     await page.waitForSelector("#authGate.open");
     assert.equal(await page.locator(".day-tile").count(),0);
     assert.deepEqual(errors,[]);

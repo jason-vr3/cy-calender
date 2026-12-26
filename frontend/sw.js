@@ -1,9 +1,11 @@
-const CACHE_NAME = "chrono-glass-v4";
+const CACHE_NAME = "chrono-glass-v5";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
   "/css/app.css",
   "/js/app.js",
+  "/js/holidays.js",
+  "/js/calendar-tools.js",
   "/manifest.json",
   "/icons/icon.svg"
 ];
@@ -28,7 +30,7 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== self.location.origin ||
-      !STATIC_ASSETS.includes(url.pathname)) return;
+      (!STATIC_ASSETS.includes(url.pathname) && url.pathname !== "/js/xlsx.js")) return;
   // Keep one cache entry across notification links such as /?date=YYYY-MM-DD.
   const key = url.pathname;
   const response = fetch(event.request);
@@ -43,6 +45,19 @@ self.addEventListener("fetch", (event) => {
   }));
 });
 
+async function applyPushBadge(badge) {
+  if (!badge || !navigator.setAppBadge || badge.owner == null) return;
+  const cache = await caches.open("chrono-badge-device");
+  const owner = await cache.match("/__chrono-badge-owner");
+  if (!owner || await owner.text() !== String(badge.owner)) return;
+  const today = new Date();
+  const date = [today.getFullYear(), today.getMonth()+1, today.getDate()].map(n=>String(n).padStart(2,"0")).join("-");
+  const count = badge.counts?.[date];
+  if (!Number.isInteger(count) || count < 0) return;
+  if (count) await navigator.setAppBadge(count);
+  else await navigator.clearAppBadge();
+}
+
 self.addEventListener("push", (event) => {
   let payload = { title: "行历 · 工作计划提醒", body: "您有一项日程即将开始", date: "" };
   try {
@@ -53,7 +68,8 @@ self.addEventListener("push", (event) => {
     if (event.data) payload.body = event.data.text();
   }
   const targetUrl = payload.date ? `/?date=${encodeURIComponent(payload.date)}` : "/";
-  event.waitUntil(
+  event.waitUntil(Promise.all([
+    applyPushBadge(payload.badge).catch(() => {}),
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/icons/icon.svg",
@@ -62,7 +78,7 @@ self.addEventListener("push", (event) => {
       renotify: true,
       data: { url: targetUrl }
     })
-  );
+  ]));
 });
 
 self.addEventListener("notificationclick", (event) => {
