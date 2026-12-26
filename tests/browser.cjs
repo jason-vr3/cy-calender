@@ -50,6 +50,23 @@ async function run() {
     assert.equal((await db.prepare("SELECT value FROM system_config WHERE key='existing'").first()).value, "keep");
     assert.ok(await db.prepare("SELECT name FROM sqlite_master WHERE name='reminder_deliveries'").first());
     console.log("PASS existing schema, registration, sign-in");
+    for (const width of [320, 375, 390, 430, 560, 568]) {
+      await page.setViewportSize({width, height:844});
+      for (const id of ["btnWeek", "btnMonth"]) {
+        await page.click("#"+id);
+        assert.equal(await page.locator("#"+id+".active").count(), 1);
+        const clipped = await page.evaluate(() => {
+          const bar = document.querySelector(".topbar").getBoundingClientRect();
+          return [...document.querySelectorAll(".topbar button")].some(button => {
+            const r = button.getBoundingClientRect();
+            return r.width && (r.left < bar.left || r.right > bar.right);
+          });
+        });
+        assert.equal(clipped, false, "toolbar overflow at "+width+"px in "+id);
+      }
+    }
+    await page.setViewportSize({width:1440,height:900});
+    console.log("PASS mobile toolbar and month/week switching");
     await page.evaluate(async()=>{await navigator.serviceWorker.ready});
     await page.waitForFunction(async()=>!(await caches.keys()).includes("chrono-glass-v3"));
     assert.equal(await page.evaluate(()=>caches.has("unrelated")),true);

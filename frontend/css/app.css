@@ -1430,3 +1430,22 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
   }
   .kbd-tag { display: none; }
 }
+
+@media (max-width: 560px) {
+  .top-cluster {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  /* Keep the view switch together and give long week ranges their own row. */
+  .period-host { order: 1; width: 100%; }
+  .period-host > .liquid-capsule { width: 100%; }
+  .period-trigger-btn { flex: 1; min-width: 0; }
+  .capsule-action { white-space: nowrap; }
+  .ym-popover { max-width: 100%; }
+  .search-host { flex: 1 0 100%; max-width: none; }
+  .top-cluster:first-child .seg-pill { min-height: 32px; padding-inline: 16px; }
+  .top-cluster:last-child .seg-pill { padding-inline: clamp(4px, 1.5vw, 10px); }
+  .topbar .glass-pill-btn { padding-inline: 8px; }
+}
