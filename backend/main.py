@@ -18,6 +18,7 @@ from pathlib import Path
 from .auth import ApiError, authenticate_header, create_jwt, hash_password, verify_password
 from .database import (
     BASE_DIR,
+    TZ_FALLBACK_OFFSETS,
     compute_remind_epoch,
     get_config,
     get_conn,
@@ -28,6 +29,7 @@ from .database import (
     set_config,
 )
 from .notifier import dispatch_notifications_sync
+from .records import require_date, restore_backup, validate_note, validate_plan
 from .scheduler import maybe_spawn_next_repeat, start_background_scheduler
 
 FRONTEND_DIR = (BASE_DIR / "frontend").resolve()
@@ -70,8 +72,13 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or "0")
         if length <= 0:
             return {}
-        raw = self.rfile.read(length)
-        return json.loads(raw.decode("utf-8"))
+        try:
+            body = json.loads(self.rfile.read(length))
+        except (ValueError, UnicodeError):
+            raise ApiError(400, "无效的 JSON 数据") from None
+        if not isinstance(body, dict):
+            raise ApiError(400, "请求数据必须是 JSON 对象")
+        return body
 
     def _origin(self) -> str:
         proto = self.headers.get("X-Forwarded-Proto", "http")
@@ -157,8 +164,11 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
             if len(username) < 2 or len(password) < 6:
                 raise ApiError(400, "用户名至少 2 位，密码至少 6 位")
 
+            password_hash = hash_password(password)
             conn = get_conn()
             try:
+                # Serialize the first-user check, insert and registration switch.
+                conn.execute("BEGIN IMMEDIATE")
                 cnt = conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"]
                 allow = get_config(conn, "allow_registration", "1") == "1"
                 if cnt > 0 and not allow:
@@ -176,7 +186,7 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
                         timezone, ics_token, notify_config, created_at
                     ) VALUES (?, ?, ?, ?, 'aurora', 'Asia/Shanghai', ?, '{"desktop_enabled":true,"sound_enabled":true}', ?)
                     """,
-                    (username, disp, hash_password(password), is_first_admin, secrets.token_hex(16), now_iso),
+                    (username, disp, password_hash, is_first_admin, secrets.token_hex(16), now_iso),
                 )
                 uid = cur.lastrowid
                 if is_first_admin:
@@ -250,15 +260,65 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
         user = self._require_user()
 
         if path == "/api/bootstrap" and method == "GET":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+            where = "WHERE user_id = ?"
+            params = [user["id"]]
+            result = {"user": serialize_user(user)}
+            if "from" in query or "to" in query:
+                start = require_date(query.get("from", [None])[0])
+                end = require_date(query.get("to", [None])[0])
+                if start > end:
+                    raise ApiError(400, "起始日期不得晚于结束日期")
+                where += " AND date BETWEEN ? AND ?"
+                params.extend([start, end])
+                result["range"] = {"from": start, "to": end}
             conn = get_conn()
             try:
-                plans = conn.execute("SELECT * FROM plans WHERE user_id = ? ORDER BY date ASC, time ASC", (user["id"],)).fetchall()
-                notes = conn.execute("SELECT * FROM notes WHERE user_id = ? ORDER BY created_at DESC", (user["id"],)).fetchall()
-                self._send_json({
-                    "user": serialize_user(user),
-                    "plans": [serialize_plan(r) for r in plans],
-                    "notes": [serialize_note(r) for r in notes],
-                })
+                plans = conn.execute(f"SELECT * FROM plans {where} ORDER BY date, time", params)
+                result["plans"] = [serialize_plan(r) for r in plans]
+                notes = conn.execute(f"SELECT * FROM notes {where} ORDER BY created_at DESC", params)
+                result["notes"] = [serialize_note(r) for r in notes]
+                self._send_json(result)
+            finally:
+                conn.close()
+            return
+
+        if path == "/api/activity" and method == "GET":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            year = query.get("year", [""])[0]
+            if not re.fullmatch(r"[0-9]{4}", year) or year == "0000":
+                raise ApiError(400, "无效年份")
+            conn = get_conn()
+            try:
+                rows = conn.execute(
+                    """SELECT date FROM plans WHERE user_id=?1 AND date BETWEEN ?2 AND ?3
+                       UNION SELECT date FROM notes WHERE user_id=?1 AND date BETWEEN ?2 AND ?3
+                       ORDER BY date""", (user["id"], f"{year}-01-01", f"{year}-12-31"),
+                )
+                self._send_json({"dates": [row["date"] for row in rows]})
+            finally:
+                conn.close()
+            return
+
+        if path == "/api/search" and method == "GET":
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            needle = query.get("q", [""])[0].strip()
+            scope = query.get("scope", ["all"])[0]
+            if scope not in ("all", "plan", "todo", "note"):
+                raise ApiError(400, "无效搜索范围")
+            conn = get_conn()
+            try:
+                rows = conn.execute(
+                    """SELECT date, title, time, done, 'plan' AS type FROM plans
+                       WHERE user_id=?2 AND ?3 <> 'note' AND (?3 <> 'todo' OR done=0)
+                         AND (instr(lower(title),lower(?1)) OR instr(lower(details),lower(?1)) OR instr(date,?1))
+                       UNION ALL
+                       SELECT date, substr(content,1,instr(content || char(10),char(10))-1), '', 0, 'note'
+                       FROM notes WHERE user_id=?2 AND ?3 IN ('note','all')
+                         AND (instr(lower(content),lower(?1)) OR instr(date,?1))
+                       ORDER BY date DESC LIMIT 30""", (needle, user["id"], scope),
+                )
+                self._send_json({"results": [dict(row) | {"done": bool(row["done"])} for row in rows]})
             finally:
                 conn.close()
             return
@@ -281,6 +341,8 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
             body = self._read_json()
             disp = (body.get("display_name") or user["display_name"]).strip() or user["display_name"]
             tz = (body.get("timezone") or user["timezone"]).strip() or "Asia/Shanghai"
+            if tz not in TZ_FALLBACK_OFFSETS:
+                raise ApiError(400, "无效时区")
             new_pwd = body.get("new_password") or ""
             conn = get_conn()
             try:
@@ -294,8 +356,15 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
                 else:
                     conn.execute("UPDATE users SET display_name = ?, timezone = ? WHERE id = ?", (disp, tz, user["id"]))
                 if tz != user["timezone"]:
-                    pending = conn.execute("SELECT id, date, time, remind FROM plans WHERE user_id = ? AND done = 0", (user["id"],)).fetchall()
+                    pending = conn.execute(
+                        """SELECT id, date, time, remind, next_remind_at FROM plans WHERE user_id=? AND done=0
+                           AND last_reminded_at IS NULL AND next_remind_at IS NOT NULL AND remind<>''""",
+                        (user["id"],),
+                    ).fetchall()
                     for p in pending:
+                        previous = compute_remind_epoch(p["date"], p["time"], p["remind"], user["timezone"])
+                        if previous != p["next_remind_at"]:
+                            continue  # Preserve imported overrides and explicit snoozes.
                         nxt = compute_remind_epoch(p["date"], p["time"], p["remind"], tz)
                         conn.execute("UPDATE plans SET next_remind_at = ? WHERE id = ?", (nxt, p["id"]))
                 conn.commit()
@@ -308,12 +377,10 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
         # Plans CRUD
         if path == "/api/plans" and method == "POST":
             body = self._read_json()
-            title = (body.get("title") or "").strip()
-            if not title:
-                raise ApiError(400, "计划内容不能为空")
+            rem_val = validate_plan(body)
+            title = body["title"].strip()
             pid = f"p_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
             now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
-            rem_val = "" if body.get("remind") is None else str(body.get("remind")).strip()
             nxt = compute_remind_epoch(body["date"], body.get("time") or "", rem_val, user["timezone"])
             conn = get_conn()
             try:
@@ -340,16 +407,18 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
 
             if not act and method == "PUT":
                 body = self._read_json()
-                rem_val = "" if body.get("remind") is None else str(body.get("remind")).strip()
+                rem_val = validate_plan(body)
                 nxt = compute_remind_epoch(body["date"], body.get("time") or "", rem_val, user["timezone"])
                 now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
                 conn = get_conn()
                 try:
                     conn.execute(
                         """
-                        UPDATE plans SET date=?, time=?, title=?, details=?, cat=?, remind=?, repeat=?,
-                        next_remind_at=?, last_reminded_at=NULL, desktop_ack=1, updated_at=?
-                        WHERE id=? AND user_id=?
+                        UPDATE plans SET date=?1, time=?2, title=?3, details=?4, cat=?5, remind=?6, repeat=?7,
+                        next_remind_at=CASE WHEN date<>?1 OR time<>?2 OR remind<>?6 THEN ?8 ELSE next_remind_at END,
+                        last_reminded_at=CASE WHEN date<>?1 OR time<>?2 OR remind<>?6 THEN NULL ELSE last_reminded_at END,
+                        desktop_ack=CASE WHEN date<>?1 OR time<>?2 OR remind<>?6 THEN 1 ELSE desktop_ack END,
+                        updated_at=?9 WHERE id=?10 AND user_id=?11
                         """,
                         (body["date"], body.get("time") or "", (body.get("title") or "").strip(), body.get("details") or "", body.get("cat") or "work", rem_val, body.get("repeat") or "", nxt, now_iso, pid, user["id"]),
                     )
@@ -375,14 +444,15 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
             if act == "toggle" and method == "POST":
                 conn = get_conn()
                 try:
+                    conn.execute("BEGIN IMMEDIATE")
                     row = conn.execute("SELECT * FROM plans WHERE id = ? AND user_id = ?", (pid, user["id"])).fetchone()
                     if not row:
                         raise ApiError(404, "计划不存在")
                     new_done = 0 if row["done"] else 1
                     conn.execute("UPDATE plans SET done = ?, desktop_ack = 1, updated_at = ? WHERE id = ?", (new_done, datetime.datetime.now(datetime.timezone.utc).isoformat(), pid))
-                    conn.commit()
                     updated = conn.execute("SELECT * FROM plans WHERE id = ?", (pid,)).fetchone()
                     spawned = maybe_spawn_next_repeat(conn, updated, user["timezone"]) if (new_done == 1 and updated["repeat"]) else None
+                    conn.commit()
                     self._send_json({"plan": serialize_plan(updated), "spawned_plan": spawned})
                 finally:
                     conn.close()
@@ -417,9 +487,8 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
         # Notes CRUD
         if path == "/api/notes" and method == "POST":
             body = self._read_json()
-            content = (body.get("content") or "").strip()
-            if not content:
-                raise ApiError(400, "内容不能为空")
+            validate_note(body)
+            content = body["content"].strip()
             nid = f"n_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
             now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
             conn = get_conn()
@@ -440,6 +509,7 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
             nid = urllib.parse.unquote(note_m.group(1))
             if method == "PUT":
                 body = self._read_json()
+                validate_note(body)
                 conn = get_conn()
                 try:
                     conn.execute(
@@ -469,7 +539,7 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
             conn = get_conn()
             try:
                 rows = conn.execute(
-                    "SELECT * FROM plans WHERE user_id = ? AND done = 0 AND desktop_ack = 0 ORDER BY next_remind_at ASC",
+                    "SELECT * FROM plans WHERE user_id = ? AND done = 0 AND desktop_ack = 0 ORDER BY next_remind_at ASC LIMIT 100",
                     (user["id"],),
                 ).fetchall()
                 self._send_json({"due": [serialize_plan(r) for r in rows]})
@@ -479,10 +549,15 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/reminders/ack" and method == "POST":
             body = self._read_json()
+            ids = body.get("ids")
+            if not isinstance(ids, list) or not all(isinstance(key, str) for key in ids):
+                raise ApiError(400, "提醒列表无效")
             conn = get_conn()
             try:
-                for pid in body.get("ids") or []:
-                    conn.execute("UPDATE plans SET desktop_ack = 1 WHERE id = ? AND user_id = ?", (pid, user["id"]))
+                conn.executemany(
+                    "UPDATE plans SET desktop_ack=1 WHERE id=? AND user_id=? AND desktop_ack=0",
+                    ((pid, user["id"]) for pid in ids),
+                )
                 conn.commit()
                 self._send_json({"ok": True})
             finally:
@@ -504,11 +579,11 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/settings/notifications/test" and method == "POST":
             body = self._read_json()
-            conn = get_conn()
-            try:
-                fresh = conn.execute("SELECT * FROM users WHERE id = ?", (user["id"],)).fetchone()
-            finally:
-                conn.close()
+            fresh = dict(user)
+            if "notify_config" in body:
+                if not isinstance(body["notify_config"], dict):
+                    raise ApiError(400, "无效的提醒设置")
+                fresh["notify_config"] = json.dumps(body["notify_config"], ensure_ascii=False)
             sample = {
                 "id": "test_push",
                 "date": datetime.date.today().strftime("%Y-%m-%d"),
@@ -552,13 +627,20 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
         if path == "/api/backup/export" and method == "GET":
             conn = get_conn()
             try:
-                plans = conn.execute("SELECT * FROM plans WHERE user_id = ?", (user["id"],)).fetchall()
-                notes = conn.execute("SELECT * FROM notes WHERE user_id = ?", (user["id"],)).fetchall()
+                conn.execute("BEGIN")
+                plans = conn.execute("SELECT * FROM plans WHERE user_id = ?", (user["id"],))
+                notes = conn.execute("SELECT * FROM notes WHERE user_id = ?", (user["id"],))
                 self._send_json({
-                    "version": "chrono-1.0",
+                    "version": "chrono-1.1",
+                    "timezone": user["timezone"],
                     "exported_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "plans": [serialize_plan(p) for p in plans],
-                    "notes": [serialize_note(n) for n in notes],
+                    "plans": [serialize_plan(p) | {
+                        "last_reminded_at": p["last_reminded_at"], "desktop_ack": p["desktop_ack"],
+                        "created_at": p["created_at"], "updated_at": p["updated_at"],
+                    } for p in plans],
+                    "notes": [serialize_note(n) | {
+                        "created_at": n["created_at"], "updated_at": n["updated_at"],
+                    } for n in notes],
                 })
             finally:
                 conn.close()
@@ -566,37 +648,9 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
 
         if path == "/api/backup/import" and method == "POST":
             payload = self._read_json()
-            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
             conn = get_conn()
-            p_cnt, n_cnt = 0, 0
             try:
-                for p in payload.get("plans") or []:
-                    if not p.get("date") or not p.get("title"):
-                        continue
-                    pid = p.get("id") or f"p_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
-                    rem_val = "" if p.get("remind") is None else str(p.get("remind"))
-                    nxt = compute_remind_epoch(p["date"], p.get("time") or "", rem_val, user["timezone"])
-                    conn.execute(
-                        """
-                        INSERT OR REPLACE INTO plans (
-                            id, user_id, date, time, title, details, cat, remind, repeat,
-                            done, next_remind_at, last_reminded_at, desktop_ack, created_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)
-                        """,
-                        (pid, user["id"], p["date"], p.get("time") or "", p["title"], p.get("details") or "", p.get("cat") or "work", rem_val, p.get("repeat") or "", 1 if p.get("done") else 0, nxt, now_iso, now_iso),
-                    )
-                    p_cnt += 1
-                for n in payload.get("notes") or []:
-                    if not n.get("date") or not n.get("content"):
-                        continue
-                    nid = n.get("id") or f"n_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
-                    conn.execute(
-                        "INSERT OR REPLACE INTO notes (id, user_id, date, time_label, content, pinned, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                        (nid, user["id"], n["date"], n.get("time_label") or n.get("time") or "", n["content"], 1 if n.get("pinned") else 0, now_iso, now_iso),
-                    )
-                    n_cnt += 1
-                conn.commit()
-                self._send_json({"ok": True, "imported_plans": p_cnt, "imported_notes": n_cnt})
+                self._send_json(restore_backup(conn, user, payload))
             finally:
                 conn.close()
             return

@@ -1327,15 +1327,15 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
   position: fixed;
   inset: 0;
   z-index: 2500;
-  background: rgba(15, 23, 42, 0.24);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+  /* The tinted theme gradient keeps the login card independent of calendar data. */
+  background: linear-gradient(rgba(15, 23, 42, 0.24), rgba(15, 23, 42, 0.24)), var(--bg-gradient);
   display: none;
   align-items: center;
   justify-content: center;
   padding: 18px;
 }
 .auth-gate.open { display: flex; }
+.auth-gate.open ~ .app-shell { visibility: hidden; }
 .auth-box {
   width: min(390px, 100%);
   background: var(--popover-bg);

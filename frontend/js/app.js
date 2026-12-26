@@ -90,7 +90,7 @@ const WK = ["周日","周一","周二","周三","周四","周五","周六"];
 
 // App State
 const nowInit = new Date();
-const TODAY = fmt(nowInit.getFullYear(), nowInit.getMonth(), nowInit.getDate());
+let TODAY = fmt(nowInit.getFullYear(), nowInit.getMonth(), nowInit.getDate());
 let curY = nowInit.getFullYear();
 let curM = nowInit.getMonth();
 let selDate = TODAY;
@@ -109,6 +109,62 @@ let currentUser = null;
 let pollTimer = null;
 
 let store = { plans: [], notes: [] };
+let loadedRange = null;
+let lastLoadedDate = selDate;
+let regionRequest = null;
+let activity = null;
+let activityRequest = null;
+let byDate = new Map();
+
+function indexDates() {
+  byDate = new Map();
+  for (const key of ["plans", "notes"]) {
+    for (const row of store[key]) {
+      if (!byDate.has(row.date)) byDate.set(row.date, { plans: [], notes: [] });
+      byDate.get(row.date)[key].push(row);
+    }
+  }
+}
+
+function dataChanged() {
+  activity = null;
+  activityRequest?.abort();
+  activityRequest = null;
+  regionRequest?.abort();
+  regionRequest = null;
+  indexDates();
+  renderAll();
+}
+
+function currentRange() {
+  // The outer weeks also cover the adjacent month tiles and week view.
+  const start = new Date(curY, curM - 1, -5);
+  const end = new Date(curY, curM + 2, 6);
+  return { from: dateString(start), to: dateString(end) };
+}
+
+function dateString(d) { return fmt(d.getFullYear(), d.getMonth(), d.getDate()); }
+
+function coversMonth(range) {
+  return !range || (range.from <= dateString(new Date(curY, curM, -5)) &&
+    range.to >= dateString(new Date(curY, curM + 1, 6)));
+}
+
+async function loadCalendar() {
+  regionRequest?.abort();
+  const request = regionRequest = new AbortController();
+  try {
+    const params = new URLSearchParams(currentRange());
+    const data = await api("/api/bootstrap?" + params, { signal: request.signal });
+    if (request.signal.aborted) return false;
+    loadedRange = data.range || null;
+    store = { plans: data.plans || [], notes: data.notes || [] };
+    indexDates();
+    return data.user;
+  } finally {
+    if (regionRequest === request) regionRequest = null;
+  }
+}
 
 // Check URL query `?date=YYYY-MM-DD` (e.g. clicked from Bark or Web Push notification!)
 try {
@@ -148,12 +204,13 @@ async function api(path, options = {}) {
   const tok = getToken();
   if (tok) headers["Authorization"] = `Bearer ${tok}`;
   const res = await fetch(path, Object.assign({}, options, { headers }));
+  if (tok && tok !== getToken()) throw new DOMException("会话已变更", "AbortError");
   if (res.status === 401 && !path.startsWith("/api/auth/")) {
-    setToken("");
-    showAuthGate();
+    logout();
     throw new Error("登录状态已过期，请重新登录");
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => { throw new Error("无法读取服务器响应，请检查部署或网络连接"); });
+  if (tok && tok !== getToken()) throw new DOMException("会话已变更", "AbortError");
   if (!res.ok) {
     throw new Error(data.detail || data.error || `请求失败 (${res.status})`);
   }
@@ -176,6 +233,7 @@ function playChime() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
     const ctx = new Ctx();
+    const cleanup = setTimeout(() => ctx.close().catch(() => {}), 2500);
     [587.33, 880, 1174.66].forEach((f, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain();
       o.type = "sine";
@@ -184,6 +242,10 @@ function playChime() {
       g.gain.exponentialRampToValueAtTime(0.11, ctx.currentTime + i * 0.08 + 0.025);
       g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.08 + 0.72);
       o.connect(g); g.connect(ctx.destination);
+      if (i === 2) o.onended = () => {
+        clearTimeout(cleanup);
+        if (ctx.state !== "closed") ctx.close().catch(() => {});
+      };
       o.start(ctx.currentTime + i * 0.08);
       o.stop(ctx.currentTime + i * 0.08 + 0.76);
     });
@@ -214,10 +276,14 @@ try {
 }
 
 // Chinese Lunar Formatter
+let lunarFormatter;
+const lunarCache = new Map();
 function lunarOf(dObj, dStr) {
+  if (lunarCache.has(dStr)) return lunarCache.get(dStr);
   const f = FESTIVALS[dStr] || {};
   try {
-    const parts = new Intl.DateTimeFormat("zh-CN-u-ca-chinese", { month: "numeric", day: "numeric" }).formatToParts(dObj);
+    lunarFormatter ||= new Intl.DateTimeFormat("zh-CN-u-ca-chinese", { month: "numeric", day: "numeric" });
+    const parts = lunarFormatter.formatToParts(dObj);
     let mr = "", dn = 1;
     parts.forEach(p => {
       if (p.type === "month") mr = p.value;
@@ -237,12 +303,15 @@ function lunarOf(dObj, dStr) {
       else if (ms === "九月" && dn === 9) lunarFest = "重阳";
       else if (ms === "腊月" && dn === 8) lunarFest = "腊八";
     }
-    return {
+    const result = {
       short: lunarFest || (dn === 1 ? ms : ds),
       full: `${ms}${ds}` + (lunarFest ? ` · ${lunarFest}` : ""),
       isFest: Boolean(lunarFest),
       badge: f.badge || ""
     };
+    if (lunarCache.size >= 366) lunarCache.delete(lunarCache.keys().next().value);
+    lunarCache.set(dStr, result);
+    return result;
   } catch (e) {
     return { short: f.fest || "", full: f.fest || "", isFest: Boolean(f.fest), badge: f.badge || "" };
   }
@@ -275,6 +344,9 @@ async function showAuthGate() {
     }
   } catch (e) {
     setAuthMode("login");
+    const notice = document.getElementById("authNotice");
+    notice.style.display = "block";
+    notice.textContent = e.message;
   }
 }
 
@@ -303,9 +375,9 @@ async function submitAuth(ev) {
       body: JSON.stringify({ username, password, display_name })
     });
     setToken(res.token);
-    document.getElementById("authGate").classList.remove("open");
     document.getElementById("authPassword").value = "";
     await bootstrapData();
+    if (!currentUser) return;
     showToast(`欢迎回来，${currentUser.display_name}`);
   } catch (err) {
     showToast(err.message);
@@ -317,9 +389,24 @@ async function submitAuth(ev) {
 function logout() {
   setToken("");
   currentUser = null;
+  regionRequest?.abort();
+  activityRequest?.abort();
+  searchRequest?.abort();
+  clearTimeout(searchTimer);
+  clearTimeout(islandTimeout);
+  reminderQueue.length = 0;
+  islandPlanId = null;
+  loadedRange = activity = null;
   store = { plans: [], notes: [] };
-  closeModal("accountModal");
-  renderAll();
+  indexDates();
+  ["accountModal", "settingsModal", "quickModal", "searchPopover", "ymPopover"].forEach(closeModal);
+  document.getElementById("liquidIsland").classList.remove("show");
+  for (const id of ["matrixGrid", "plansContainer", "notesContainer", "searchResults", "adminUsersList"]) {
+    document.getElementById(id).replaceChildren();
+  }
+  for (const input of document.querySelectorAll("#settingsModal input, #quickModal input, #quickModal textarea, #searchInput, #quickPlanInput, #quickNoteInput")) {
+    if (!["checkbox", "radio"].includes(input.type)) input.value = "";
+  }
   showAuthGate();
 }
 
@@ -329,10 +416,11 @@ async function bootstrapData() {
     return;
   }
   try {
-    const data = await api("/api/bootstrap");
-    currentUser = data.user;
-    store.plans = data.plans || [];
-    store.notes = data.notes || [];
+    const user = await loadCalendar();
+    if (!user) return;
+    currentUser = user;
+    document.getElementById("authGate").classList.remove("open");
+    activity = null;
     if (currentUser.theme && VALID_THEMES.includes(currentUser.theme)) {
       applyTheme(currentUser.theme, null, false);
     }
@@ -341,7 +429,11 @@ async function bootstrapData() {
     renderAll();
     startPolling();
   } catch (e) {
-    await showAuthGate();
+    if (e.name !== "AbortError") {
+      if (!currentUser) await showAuthGate();
+      showToast(e.message);
+      throw e;
+    }
   }
 }
 
@@ -368,9 +460,17 @@ function closeYmPopover() {
   document.getElementById("periodTriggerBtn").classList.remove("open");
 }
 
+function selectMonth(year, month) {
+  const day = viewMode === "week" ? 1 : parseD(selDate).getDate();
+  const next = new Date(year, month, 1);
+  curY = next.getFullYear();
+  curM = next.getMonth();
+  selDate = fmt(curY, curM, Math.min(day, new Date(curY, curM + 1, 0).getDate()));
+}
+
 function shiftPickerYear(delta) {
   pickerYear += delta;
-  curY = pickerYear;
+  selectMonth(pickerYear, pickerMonth);
   renderYmPopover();
   renderAll();
 }
@@ -381,7 +481,7 @@ function promptYearJump() {
   const y = parseInt(val, 10);
   if (y >= 1970 && y <= 2100) {
     pickerYear = y;
-    curY = y;
+    selectMonth(y, pickerMonth);
     renderYmPopover();
     renderAll();
   }
@@ -389,11 +489,7 @@ function promptYearJump() {
 
 function pickMonthInPopover(mIdx) {
   pickerMonth = mIdx;
-  curY = pickerYear;
-  curM = mIdx;
-  if (viewMode === "week") {
-    selDate = fmt(curY, curM, 1);
-  }
+  selectMonth(pickerYear, mIdx);
   renderYmPopover();
   renderAll();
 }
@@ -413,9 +509,24 @@ function renderYmPopover() {
 
   // Months 1..12 Grid
   const mGrid = document.getElementById("ymMonthsGrid");
+  if (activity?.year !== pickerYear && activityRequest?.year !== pickerYear) {
+    activityRequest?.abort();
+    const request = activityRequest = new AbortController();
+    request.year = pickerYear;
+    api("/api/activity?year=" + pickerYear, { signal: request.signal }).then(data => {
+      if (request.signal.aborted || pickerYear !== request.year) return;
+      activity = { year: request.year, dates: data.dates };
+      if (document.getElementById("ymPopover").classList.contains("open")) renderYmPopover();
+    }).catch(err => {
+      if (!request.signal.aborted) showToast(err.message);
+    }).finally(() => { if (activityRequest === request) activityRequest = null; });
+  }
+  const busyDates = new Set(activity?.year === pickerYear ? activity.dates : []);
+  for (const date of byDate.keys()) busyDates.add(date);
   const activeMonths = new Set();
-  store.plans.forEach(p => { if (p.date.startsWith(`${pickerYear}-`)) activeMonths.add(parseInt(p.date.slice(5, 7), 10) - 1); });
-  store.notes.forEach(n => { if (n.date.startsWith(`${pickerYear}-`)) activeMonths.add(parseInt(n.date.slice(5, 7), 10) - 1); });
+  for (const date of busyDates) {
+    if (date.startsWith(pickerYear + "-")) activeMonths.add(Number(date.slice(5, 7)) - 1);
+  }
 
   let mHtml = "";
   for (let m = 0; m < 12; m++) {
@@ -430,10 +541,6 @@ function renderYmPopover() {
   const off = (first.getDay() + 6) % 7;
   const days = new Date(pickerYear, pickerMonth + 1, 0).getDate();
   const total = off + days > 35 ? 42 : 35;
-
-  const busyDates = new Set();
-  store.plans.forEach(p => busyDates.add(p.date));
-  store.notes.forEach(n => busyDates.add(n.date));
 
   let dHtml = "";
   for (let i = 0; i < total; i++) {
@@ -453,7 +560,44 @@ function renderYmPopover() {
 // ==========================================================================
 // Main Calendar Matrix & Right Side Cards Rendering
 // ==========================================================================
+function selectDate(str) {
+  if (!str) return;
+  const d = parseD(str);
+  const sameGrid = viewMode === "week" || (curY === d.getFullYear() && curM === d.getMonth());
+  selDate = str;
+  curY = d.getFullYear();
+  curM = d.getMonth();
+  if (!sameGrid || regionRequest) return renderAll();
+  const grid = document.getElementById("matrixGrid");
+  grid.querySelector(".selected")?.classList.remove("selected");
+  grid.querySelector('[data-date="' + str + '"]')?.classList.add("selected");
+  renderSideCards();
+}
+
+const matrix = document.getElementById("matrixGrid");
+let pressTimer;
+function cancelPress() { clearTimeout(pressTimer); }
+matrix.addEventListener("click", ev => selectDate(ev.target.closest(".day-tile")?.dataset.date));
+matrix.addEventListener("contextmenu", ev => {
+  const date = ev.target.closest(".day-tile")?.dataset.date;
+  if (!date) return;
+  ev.preventDefault();
+  cancelPress();
+  openCtxMenu(ev.clientX, ev.clientY, date);
+});
+matrix.addEventListener("touchstart", ev => {
+  cancelPress();
+  const date = ev.target.closest(".day-tile")?.dataset.date;
+  if (!date || ev.touches.length !== 1) return;
+  const { clientX, clientY } = ev.touches[0];
+  pressTimer = setTimeout(() => openCtxMenu(clientX, clientY, date), 460);
+}, { passive: true });
+for (const event of ["touchmove", "touchend", "touchcancel"]) {
+  matrix.addEventListener(event, cancelPress, { passive: true });
+}
+
 function renderMatrix() {
+  cancelPress();
   const grid = document.getElementById("matrixGrid");
   grid.innerHTML = "";
   let cells = [];
@@ -484,8 +628,8 @@ function renderMatrix() {
     const lun = lunarOf(c.d, c.str);
     const dow = c.d.getDay();
     const isWknd = (dow === 0 || dow === 6);
-    const plans = store.plans.filter(p => p.date === c.str).sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
-    const notes = store.notes.filter(n => n.date === c.str);
+    const plans = (byDate.get(c.str)?.plans || []).sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99"));
+    const notes = byDate.get(c.str)?.notes || [];
 
     const tile = document.createElement("div");
     tile.className = "day-tile" +
@@ -494,37 +638,13 @@ function renderMatrix() {
       (c.str === TODAY ? " is-today" : "") +
       (c.str === selDate ? " selected" : "");
 
-    tile.onclick = () => {
-      selDate = c.str;
-      if (!c.cur && viewMode === "month") { curY = c.d.getFullYear(); curM = c.d.getMonth(); }
-      renderAll();
-    };
-
-    // Desktop Right-Click Context Menu
-    tile.oncontextmenu = (ev) => {
-      ev.preventDefault();
-      openCtxMenu(ev.clientX, ev.clientY, c.str);
-    };
-
-    // iOS Safari Touch Long-Press (460ms) Support
-    let pressTimer = null;
-    tile.addEventListener("touchstart", (ev) => {
-      const touch = ev.touches[0];
-      if (!touch) return;
-      const tx = touch.clientX, ty = touch.clientY;
-      pressTimer = setTimeout(() => {
-        openCtxMenu(tx, ty, c.str);
-      }, 460);
-    }, { passive: true });
-    tile.addEventListener("touchmove", () => clearTimeout(pressTimer), { passive: true });
-    tile.addEventListener("touchend", () => clearTimeout(pressTimer), { passive: true });
-
+    tile.dataset.date = c.str;
     const badge = lun.badge === "rest" ? `<span class="hol-badge hol-rest">休</span>` :
                   lun.badge === "work" ? `<span class="hol-badge hol-work">班</span>` :
                   (c.str === TODAY ? `<span class="today-micro">今日</span>` : "");
 
     const stream = [
-      ...plans.map(p => `<div class="t-chip cat-${p.cat || 'work'} ${p.done ? 'done' : ''}" title="${esc((p.time ? p.time + ' ' : '') + p.title)}">${p.time ? p.time + ' ' : ''}${esc(p.title)}</div>`),
+      ...plans.map(p => `<div class="t-chip cat-${esc(p.cat || 'work')} ${p.done ? 'done' : ''}" title="${esc((p.time ? p.time + ' ' : '') + p.title)}">${p.time ? esc(p.time) + ' ' : ''}${esc(p.title)}</div>`),
       ...notes.map(n => `<div class="t-note" title="${esc(n.content)}">${esc(n.content.split('\n')[0])}</div>`)
     ].join("");
 
@@ -548,13 +668,27 @@ function formatRepeatLabel(val) {
   return REPEAT_LABELS[val] || val;
 }
 
+const rowActions = { togglePlan, editPlanModal, pushSinglePlanNow, removePlan, removeNote };
+for (const id of ["plansContainer", "notesContainer"]) {
+  document.getElementById(id).addEventListener("click", ev => {
+    const target = ev.target.closest("[data-action]");
+    if (target && Object.hasOwn(rowActions, target.dataset.action)) {
+      rowActions[target.dataset.action](target.dataset.id);
+    }
+  });
+}
+document.getElementById("notesContainer").addEventListener("focusout", ev => {
+  if (ev.target.matches(".nr-content")) updateNote(ev.target.dataset.id, ev.target.innerText);
+});
+
 function renderSideCards() {
+  if (coversMonth(loadedRange)) lastLoadedDate = selDate;
   const d = parseD(selDate);
   const lun = lunarOf(d, selDate);
   document.getElementById("activeDateLabel").textContent = `${d.getMonth()+1}月${d.getDate()}日 ${WK[d.getDay()]} · ${lun.full}`;
   document.getElementById("brandDayNum").textContent = d.getDate();
 
-  const plans = store.plans.filter(p => p.date === selDate)
+  const plans = [...(byDate.get(selDate)?.plans || [])]
     .sort((a, b) => Number(a.done) - Number(b.done) || (a.time || "99:99").localeCompare(b.time || "99:99"));
   document.getElementById("planRatio").textContent = `${plans.filter(p => p.done).length} / ${plans.length}`;
 
@@ -566,32 +700,32 @@ function renderSideCards() {
       const repTxt = formatRepeatLabel(p.repeat);
       return `
         <div class="plan-glass-row ${p.done ? 'done' : ''}">
-          <button class="check-orb" onclick="togglePlan('${p.id}')" title="切换完成状态">
+          <button class="check-orb" data-action="togglePlan" data-id="${esc(p.id)}" title="切换完成状态">
             ${p.done ? '<svg class="ico" style="width:10px;height:10px;stroke-width:2.8" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg>' : ''}
           </button>
-          <div class="pr-body" onclick="editPlanModal('${p.id}')">
+          <div class="pr-body" data-action="editPlanModal" data-id="${esc(p.id)}">
             <div class="pr-top">
-              <span class="pr-bar" style="background:${barColors[p.cat] || barColors.work}"></span>
+              <span class="pr-bar" style="background:${Object.hasOwn(barColors, p.cat) ? barColors[p.cat] : barColors.work}"></span>
               <span class="pr-title">${esc(p.title)}</span>
             </div>
             <div class="pr-meta">
-              ${p.time ? `<span>${p.time}</span>` : ""}
-              ${remTxt ? `<span class="pr-remind">${remTxt}</span>` : ""}
-              ${repTxt ? `<span>${repTxt}</span>` : ""}
+              ${p.time ? `<span>${esc(p.time)}</span>` : ""}
+              ${remTxt ? `<span class="pr-remind">${esc(remTxt)}</span>` : ""}
+              ${repTxt ? `<span>${esc(repTxt)}</span>` : ""}
             </div>
           </div>
           <div class="row-actions">
-            <button class="mini-icon-btn" title="立即向已配置设备发送此条提醒" onclick="pushSinglePlanNow('${p.id}')">
+            <button class="mini-icon-btn" title="立即向已配置设备发送此条提醒" data-action="pushSinglePlanNow" data-id="${esc(p.id)}">
               <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
             </button>
-            <button class="mini-icon-btn" title="删除" onclick="removePlan('${p.id}')">
+            <button class="mini-icon-btn" title="删除" data-action="removePlan" data-id="${esc(p.id)}">
               <svg class="ico" style="width:13px;height:13px" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>
             </button>
           </div>
         </div>`;
     }).join("");
 
-  const notes = store.notes.filter(n => n.date === selDate);
+  const notes = byDate.get(selDate)?.notes || [];
   document.getElementById("notesTotal").textContent = String(notes.length);
   const nBox = document.getElementById("notesContainer");
   nBox.innerHTML = !notes.length ? `<div class="empty-state">暂无随手记</div>` :
@@ -600,10 +734,10 @@ function renderSideCards() {
         <div class="nr-head">
           <span>${esc(n.time_label || "记录")}</span>
           <div class="row-actions">
-            <button class="mini-icon-btn" style="width:20px;height:20px" onclick="removeNote('${n.id}')">✕</button>
+            <button class="mini-icon-btn" style="width:20px;height:20px" data-action="removeNote" data-id="${esc(n.id)}">✕</button>
           </div>
         </div>
-        <div class="nr-content" contenteditable="true" onblur="updateNote('${n.id}', this.innerText)">${esc(n.content)}</div>
+        <div class="nr-content" contenteditable="true" data-id="${esc(n.id)}">${esc(n.content)}</div>
       </div>
     `).join("");
 }
@@ -634,7 +768,7 @@ async function addQuickPlan() {
   try {
     const res = await api("/api/plans", { method: "POST", body: JSON.stringify(payload) });
     store.plans.push(res.plan);
-    renderAll();
+    dataChanged();
   } catch (err) {
     inp.value = title;
     showToast(err.message);
@@ -655,26 +789,29 @@ async function addQuickNote() {
   try {
     const res = await api("/api/notes", { method: "POST", body: JSON.stringify(payload) });
     store.notes.unshift(res.note);
-    renderAll();
+    dataChanged();
   } catch (err) {
     inp.value = content;
     showToast(err.message);
   }
 }
 
-async function togglePlan(id) {
+async function togglePlan(id, batch = false) {
   try {
     const res = await api(`/api/plans/${encodeURIComponent(id)}/toggle`, { method: "POST" });
     const idx = store.plans.findIndex(p => p.id === id);
     if (idx >= 0) store.plans[idx] = res.plan;
+    if (res.plan.done) forgetReminder(id);
     if (res.spawned_plan) {
       const exists = store.plans.some(p => p.id === res.spawned_plan.id);
       if (!exists) store.plans.push(res.spawned_plan);
-      showToast(`已自动生成下一周期计划 (${res.spawned_plan.date})`);
+      if (!batch) showToast(`已自动生成下一周期计划 (${res.spawned_plan.date})`);
     }
-    renderAll();
+    if (!batch) dataChanged();
+    return res.plan.done;
   } catch (err) {
-    showToast(err.message);
+    if (!batch) showToast(err.message);
+    return false;
   }
 }
 
@@ -682,7 +819,8 @@ async function removePlan(id) {
   try {
     await api(`/api/plans/${encodeURIComponent(id)}`, { method: "DELETE" });
     store.plans = store.plans.filter(p => p.id !== id);
-    renderAll();
+    forgetReminder(id);
+    dataChanged();
   } catch (err) {
     showToast(err.message);
   }
@@ -697,7 +835,8 @@ async function updateNote(id, txt) {
       method: "PUT",
       body: JSON.stringify({ content: clean, date: n.date })
     });
-    Object.assign(n, res.note);
+    const note = store.notes.find(x => x.id === id);
+    if (note) Object.assign(note, res.note);
     renderMatrix();
   } catch (err) {
     showToast(err.message);
@@ -708,7 +847,7 @@ async function removeNote(id) {
   try {
     await api(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" });
     store.notes = store.notes.filter(n => n.id !== id);
-    renderAll();
+    dataChanged();
   } catch (err) {
     showToast(err.message);
   }
@@ -719,8 +858,7 @@ async function removeNote(id) {
 // ==========================================================================
 function openCtxMenu(x, y, dStr) {
   ctxTargetDate = dStr;
-  selDate = dStr;
-  renderAll();
+  selectDate(dStr);
   const d = parseD(dStr);
   document.getElementById("ctxDateLabel").textContent = `${d.getMonth()+1}月${d.getDate()}日 ${WK[d.getDay()]} · ${lunarOf(d, dStr).short}`;
   const menu = document.getElementById("ctxMenu");
@@ -818,7 +956,7 @@ async function saveModal() {
     curY = dObj.getFullYear();
     curM = dObj.getMonth();
     closeModal("quickModal");
-    renderAll();
+    dataChanged();
   } catch (err) {
     showToast(err.message);
   }
@@ -828,10 +966,15 @@ async function ctxMarkAllDone() {
   closeCtxMenu();
   const targets = store.plans.filter(p => p.date === ctxTargetDate && !p.done);
   if (!targets.length) { showToast("该日暂无未完成计划"); return; }
+  let completed = 0;
+  const token = getToken();
   for (const p of targets) {
-    await togglePlan(p.id);
+    if (token !== getToken()) return;
+    if (await togglePlan(p.id, true)) completed++;
   }
-  showToast(`已完成 ${targets.length} 项计划`);
+  dataChanged();
+  showToast(completed === targets.length ? `已完成 ${completed} 项计划` :
+    `已完成 ${completed} 项，${targets.length - completed} 项未完成，请检查后重试`);
 }
 
 function ctxCopyDay() {
@@ -863,38 +1006,43 @@ function setScope(sc, btn) {
   btn.classList.add("active");
   renderSearch();
 }
+let searchRequest, searchTimer;
+const searchResults = document.getElementById("searchResults");
+searchResults.addEventListener("click", ev => {
+  const date = ev.target.closest(".s-item")?.dataset.date;
+  if (date) jumpDate(date);
+});
 function renderSearch() {
-  const q = document.getElementById("searchInput").value.trim().toLowerCase();
-  const box = document.getElementById("searchResults");
-  let list = [];
-  if (searchScope !== "note") {
-    store.plans.forEach(p => {
-      if (searchScope === "todo" && p.done) return;
-      if (!q || p.title.toLowerCase().includes(q) || (p.details || "").toLowerCase().includes(q) || p.date.includes(q)) {
-        list.push({ type: "计划", date: p.date, title: p.title, sub: `${p.date} ${p.time || ""} · ${p.done ? "已完成" : "待办"}` });
-      }
-    });
-  }
-  if (searchScope === "all" || searchScope === "note") {
-    store.notes.forEach(n => {
-      if (!q || n.content.toLowerCase().includes(q) || n.date.includes(q)) {
-        list.push({ type: "记录", date: n.date, title: n.content.split("\n")[0], sub: `${n.date} · 随手记` });
-      }
-    });
-  }
-  list.sort((a, b) => b.date.localeCompare(a.date));
-  box.innerHTML = !list.length ? `<div class="empty-state">无匹配内容</div>` :
-    list.slice(0, 30).map(r => `
-      <div class="s-item" onclick="jumpDate('${r.date}')">
-        <div style="min-width:0;flex:1">
-          <div class="s-item-title">${esc(r.title)}</div>
-          <div class="s-item-sub">${esc(r.sub)}</div>
-        </div>
-        <span class="badge-count">${r.type}</span>
-      </div>
-    `).join("");
+  clearTimeout(searchTimer);
+  searchRequest?.abort();
+  const q = document.getElementById("searchInput").value.trim();
+  searchTimer = setTimeout(async () => {
+    if (!currentUser) return;
+    const request = searchRequest = new AbortController();
+    const params = new URLSearchParams({ q, scope: searchScope });
+    try {
+      const { results } = await api("/api/search?" + params, { signal: request.signal });
+      if (request.signal.aborted) return;
+      searchResults.innerHTML = !results.length ? `<div class="empty-state">无匹配内容</div>` :
+        results.map(r => {
+          const note = r.type === "note";
+          const sub = note ? r.date + " · 随手记" :
+            `${r.date} ${r.time || ""} · ${r.done ? "已完成" : "待办"}`;
+          return `<div class="s-item" data-date="${esc(r.date)}">
+            <div style="min-width:0;flex:1">
+              <div class="s-item-title">${esc(r.title)}</div>
+              <div class="s-item-sub">${esc(sub)}</div>
+            </div>
+            <span class="badge-count">${note ? "记录" : "计划"}</span>
+          </div>`;
+        }).join("");
+    } catch (err) {
+      if (!request.signal.aborted) searchResults.textContent = err.message;
+    }
+  }, q ? 120 : 0);
 }
 function jumpDate(dStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dStr)) return;
   selDate = dStr;
   const d = parseD(dStr);
   curY = d.getFullYear();
@@ -906,38 +1054,87 @@ function jumpDate(dStr) {
 // ==========================================================================
 // Automatic Background Reminder Poller (Visibility-Aware to Save CPU/Quota)
 // ==========================================================================
+let islandTimeout, midnightTimer, polling = false;
+const reminderQueue = [];
+
+function refreshToday() {
+  const now = new Date();
+  const today = dateString(now);
+  if (TODAY !== today) {
+    TODAY = today;
+    if (currentUser) renderMatrix();
+    if (document.getElementById("ymPopover").classList.contains("open")) renderYmPopover();
+  }
+  clearTimeout(midnightTimer);
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  midnightTimer = setTimeout(refreshToday, next - now + 100);
+}
+
 function startPolling() {
   stopPolling();
-  if (!document.hidden) pollDueReminders();
-  pollTimer = setInterval(() => {
-    if (!document.hidden) pollDueReminders();
-  }, 30000);
+  refreshToday();
+  if (!document.hidden) {
+    pollDueReminders();
+    pollTimer = setInterval(pollDueReminders, 30000);
+  }
 }
 function stopPolling() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  clearInterval(pollTimer);
+  clearTimeout(midnightTimer);
+  pollTimer = null;
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && getToken()) {
-    pollDueReminders();
-  }
+  if (document.hidden) stopPolling();
+  else if (currentUser) startPolling();
 });
 
 async function pollDueReminders() {
-  if (!getToken()) return;
+  if (polling || document.hidden || !getToken() || !currentUser ||
+      currentUser.notify_config?.desktop_enabled === false) return;
+  polling = true;
   try {
-    const res = await api("/api/reminders/poll");
-    if (res.due && res.due.length) {
-      const first = res.due[0];
-      showIslandNotification(first);
-      await api("/api/reminders/ack", {
-        method: "POST",
-        body: JSON.stringify({ ids: res.due.map(x => x.id) })
-      });
+    const { due } = await api("/api/reminders/poll");
+    // The server remains authoritative for all reminders still waiting to be shown.
+    reminderQueue.length = 0;
+    for (const plan of due || []) {
+      if (plan.id !== islandPlanId) reminderQueue.push(plan);
     }
-  } catch (e) {}
+    await showNextReminder();
+  } catch (err) {
+    if (err.name !== "AbortError") console.warn("提醒轮询失败", err.message);
+  } finally {
+    polling = false;
+  }
 }
 
-let islandTimeout = null;
+async function showNextReminder() {
+  if (document.hidden || !currentUser || currentUser.notify_config?.desktop_enabled === false ||
+      document.getElementById("liquidIsland").classList.contains("show")) return;
+  const plan = reminderQueue.shift();
+  if (!plan) return;
+  showIslandNotification(plan);
+  try {
+    await api("/api/reminders/ack", {
+      method: "POST", body: JSON.stringify({ ids: [plan.id] })
+    });
+  } catch (err) {
+    if (err.name !== "AbortError") console.warn("提醒确认失败", err.message);
+  }
+}
+
+function forgetReminder(id) {
+  const pos = reminderQueue.findIndex(plan => plan.id === id);
+  if (pos !== -1) reminderQueue.splice(pos, 1);
+  if (islandPlanId === id) dismissIsland();
+}
+
+function dismissIsland() {
+  clearTimeout(islandTimeout);
+  islandPlanId = null;
+  document.getElementById("liquidIsland").classList.remove("show");
+  showNextReminder();
+}
+
 function showIslandNotification(plan) {
   const cfg = (currentUser && currentUser.notify_config) || {};
   if (cfg.desktop_enabled === false) return;
@@ -959,21 +1156,21 @@ function showIslandNotification(plan) {
   }
 
   clearTimeout(islandTimeout);
-  islandTimeout = setTimeout(() => {
-    document.getElementById("liquidIsland").classList.remove("show");
-  }, 15000);
+  islandTimeout = setTimeout(dismissIsland, 15000);
 }
 
 async function completeIslandPlan() {
-  document.getElementById("liquidIsland").classList.remove("show");
-  if (islandPlanId) await togglePlan(islandPlanId);
+  const id = islandPlanId;
+  dismissIsland();
+  if (id) await togglePlan(id);
 }
 
 async function snoozeIslandPlan() {
-  document.getElementById("liquidIsland").classList.remove("show");
-  if (!islandPlanId) { showToast("已延后 10 分钟提醒"); return; }
+  const id = islandPlanId;
+  dismissIsland();
+  if (!id) { showToast("已延后 10 分钟提醒"); return; }
   try {
-    await api(`/api/plans/${encodeURIComponent(islandPlanId)}/snooze`, {
+    await api(`/api/plans/${encodeURIComponent(id)}/snooze`, {
       method: "POST",
       body: JSON.stringify({ minutes: 10 })
     });
@@ -1068,6 +1265,11 @@ async function saveNotifySettings() {
       body: JSON.stringify({ notify_config: cfg })
     });
     currentUser.notify_config = res.notify_config;
+    if (cfg.desktop_enabled) pollDueReminders();
+    else {
+      reminderQueue.length = 0;
+      dismissIsland();
+    }
     closeModal("settingsModal");
     showToast("提醒推送配置已保存");
   } catch (err) {
@@ -1078,14 +1280,9 @@ async function saveNotifySettings() {
 async function testChannel(channel) {
   const cfg = collectNotifyForm();
   try {
-    await api("/api/settings/notifications", {
-      method: "PUT",
-      body: JSON.stringify({ notify_config: cfg })
-    });
-    currentUser.notify_config = cfg;
     const res = await api("/api/settings/notifications/test", {
       method: "POST",
-      body: JSON.stringify({ channel })
+      body: JSON.stringify({ channel, notify_config: cfg })
     });
     showToast(res.message || "测试通知已发送，请查看手机/客户端");
   } catch (err) {
@@ -1148,7 +1345,7 @@ async function subscribeCurrentDevicePush() {
       body: JSON.stringify(sub.toJSON())
     });
     document.getElementById("cfgWebpushOn").checked = true;
-    showToast("当前设备已成功订阅原生 Web Push");
+    showToast("已订阅当前设备，请点击「保存配置」启用 Web Push");
   } catch (err) {
     showToast(`订阅失败：${err.message}`);
   }
@@ -1200,7 +1397,7 @@ async function exportBackupJson() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `chrono-backup-${currentUser.username}-${TODAY}.json`;
+    a.download = `chrono-backup-${currentUser.username}-${dateString(new Date())}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast("备份文件已导出");
@@ -1297,9 +1494,7 @@ function setView(m) {
 
 function shiftPeriod(delta) {
   if (viewMode === "month") {
-    const d = new Date(curY, curM + delta, 1);
-    curY = d.getFullYear();
-    curM = d.getMonth();
+    selectMonth(curY, curM + delta);
   } else {
     const d = parseD(selDate);
     d.setDate(d.getDate() + delta * 7);
@@ -1316,6 +1511,7 @@ function shiftPeriod(delta) {
 }
 
 function goToday() {
+  refreshToday();
   const now = new Date();
   const tStr = fmt(now.getFullYear(), now.getMonth(), now.getDate());
   selDate = tStr;
@@ -1360,9 +1556,27 @@ if ("serviceWorker" in navigator) {
 }
 
 function renderAll() {
+  if (!currentUser) return;
+  if (!coversMonth(loadedRange)) {
+    const requestedDate = selDate;
+    loadCalendar().then(user => {
+      if (user) {
+        renderMatrix();
+        renderSideCards();
+      }
+    }).catch(err => {
+      if (err.name === "AbortError" || !currentUser) return;
+      if (requestedDate === selDate) {
+        jumpDate(lastLoadedDate);
+      }
+      showToast("日程加载失败，请重试：" + err.message);
+    });
+  } else if (regionRequest) {
+    regionRequest.abort();
+    regionRequest = null;
+  }
   renderMatrix();
   renderSideCards();
 }
 
-renderAll();
-bootstrapData();
+bootstrapData().catch(() => {});

@@ -17,7 +17,7 @@
   - 全面支持 **iPhone Bark 锁屏强提醒（APNs）**、**iOS Safari 主屏幕 / 桌面原生 Web Push**、**Windows 系统通知 + 和弦音 + 灵动岛弹窗**、**微信(Server酱) / 企业微信 / 飞书 / 钉钉 / 邮件 / Webhook**，以及 **iPhone 自带日历 `.ics` 订阅**。
 - **公网多用户安全隔离 + 跨版本数据互通**：
   - 第 1 个注册的账号自动成为**系统管理员**，并**自动关闭陌生人公开注册**（管理员可在后台随时开关注册或直接添加家庭/团队成员账号）。
-  - 内置 **JSON 一键备份导出 / 导入恢复**，Windows 本地、VPS 与 Cloudflare 云端之间的数据可随时无损迁移。
+  - 内置 **JSON 一键备份导出 / 导入恢复**，支持 Windows 本地、VPS 与 Cloudflare 云端之间迁移计划与随手记。
 
 ---
 
@@ -25,27 +25,19 @@
 
 将前端网页、后端接口、D1 云端数据库与每分钟 Cron 自动提醒全部运行在 Cloudflare 免费额度内，**电脑关机也能 24 小时自动推送提醒到 iPhone**。
 
-> **隐私安全说明**：公开 GitHub 仓库中**不包含**你的数据库 ID、域名、账号密码或任何私人数据；数据库绑定（`DB`）与域名变量（`APP_ORIGIN`）均在 Cloudflare 网页控制台手动配置。
+### 已有部署升级
 
-### 方式 A：纯 Cloudflare 网页后台连接 GitHub 部署（免装 Node.js，推荐）
+- 更新前确认生产 Worker 的 D1 绑定名是大写 `DB`，指向原库。仓库只声明绑定名，不存放账户的数据库 ID。当前锁定的 Wrangler 优先继承同一 Worker 的现有绑定，`keep_vars = true` 用来保留控制台设置的普通变量（包括 `APP_ORIGIN`）。
+- 若原绑定不存在或无法读取，Wrangler 可能[自动创建资源](https://developers.cloudflare.com/workers/wrangler/configuration/#automatic-provisioning)。升级后若意外出现「创建首个管理员」，先不要注册、清库或导入备份。进入 Worker 的 **Bindings**，确认 `DB` 指向原数据库，必要时改回并保存部署。可在原库用只读 SQL 核对账号数量。
+- 新版首次 API 请求或定时任务会自动补齐所需表和索引。**已有数据库无需重建或手动执行初始化 SQL**。若账号使用纽约、洛杉矶或伦敦时区，请保存一次个人资料，校正旧版固定时差计算的未提醒计划。
+- JSON 备份 1.1 保留提醒、延后和桌面确认状态。它包含计划和随手记，不含密码、订阅或通知凭证。旧版备份没有标明发送状态时，默认跳过已过期的提醒。导入会合并当前账号的记录，同 ID 更新，其他账号的 ID 冲突会撤销整批导入。大文件仍受平台的请求、内存和 CPU 限制。
 
-1. **创建 D1 数据库**：
-   - 登录 [Cloudflare 控制台](https://dash.cloudflare.com/) → 左侧 **存储和数据库（Storage & databases）** → **D1 SQL 数据库** → **创建（Create）**；
-   - 数据库名称填 `chrono-db`，点击创建。
-2. **初始化建表 SQL（无注释单行版，适配网页单行控制台）**：
-   - 进入 `chrono-db` → 点击 **控制台（Console）** → 粘贴下面整段 SQL 并点击 **执行**：
-   ```sql
-   CREATE TABLE IF NOT EXISTS system_config (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, theme TEXT NOT NULL DEFAULT 'aurora', timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai', ics_token TEXT UNIQUE NOT NULL, notify_config TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL); CREATE TABLE IF NOT EXISTS plans (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, date TEXT NOT NULL, time TEXT NOT NULL DEFAULT '', title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', cat TEXT NOT NULL DEFAULT 'work', remind TEXT NOT NULL DEFAULT '', repeat TEXT NOT NULL DEFAULT '', done INTEGER NOT NULL DEFAULT 0, next_remind_at INTEGER DEFAULT NULL, last_reminded_at INTEGER DEFAULT NULL, desktop_ack INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_plans_user_date ON plans(user_id, date); CREATE INDEX IF NOT EXISTS idx_plans_due ON plans(done, next_remind_at); CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, date TEXT NOT NULL, time_label TEXT NOT NULL DEFAULT '', content TEXT NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS idx_notes_user_date ON notes(user_id, date); CREATE TABLE IF NOT EXISTS push_subscriptions (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, endpoint TEXT NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(user_id, endpoint));
-   ```
-   - 看到 `此查询已成功执行。` 即可（也可执行 `SELECT name FROM sqlite_master WHERE type='table';` 确认已生成 5 张表）。
-   > **提示**：网页控制台输入框会自动去掉换行符，若直接粘贴带 `--` 注释的 `schema.sql` 会被当成整行注释提示 `No SQL statements detected.`，请使用上面去掉注释的单行版本。
-3. **连接 GitHub 创建 Worker**：
-   - 左侧菜单点击 **Workers 和 Pages** → 右上角蓝色按钮 **+ 创建应用程序** → **来自 Git 仓库** → **连接 GitHub**；
-   - 首次连接按提示点绿色 **Authorize** 完成授权，在仓库列表选中本仓库，点击 **下一步 →**；
-   - 配置页保持默认（构建命令留空，部署命令 `npx wrangler deploy`），点击 **部署**。
-4. **绑定 D1 数据库（关键！）**：
-   - 部署完成后进入 Worker 详情页 → 顶部 **设置（Settings）** → **绑定（Bindings）** → **添加（Add）** → 选择 **D1 数据库**；
-   - **变量名称**必须填大写 **`DB`**，数据库下拉选择 **`chrono-db`** → 点击保存/部署。
+### 方式 A：Cloudflare 网页后台连接 GitHub 部署
+
+1. **检查项目名**。已有用户请从现有 Worker 连接仓库。新建项目时保持 Worker 名称和 [wrangler.toml](wrangler.toml) 中的 `name` 一致。
+2. **连接 GitHub**。在 Workers 和 Pages 中选择从 Git 仓库创建应用，授权并选中本仓库，生产分支选择 `main`。
+3. **部署**。构建命令留空，部署命令使用 `npx wrangler deploy`。仓库指定 Node.js 24。首次部署可由 Wrangler 自动创建 D1。
+4. **核对 D1**。进入 Worker 的 **Bindings**，检查 `DB` 绑定。若要使用已有数据库，请选择原库并保存部署，然后再登录。
 5. **绑定自有域名与 `APP_ORIGIN`**：
    - 仍在 **设置** 页面 → **域 / 域和路由（Domains & Routes）** → **添加** → **自定义域（Custom Domain）** → 填入你的子域名（例如 `cal.example.com`），等待 HTTPS 证书自动签发生效；
    - 在 **设置 → 变量和机密（Variables and Secrets）** 添加文本变量：变量名 **`APP_ORIGIN`**，值填 **`https://cal.example.com`**（末尾不加斜杠），用于点击 Bark 通知直接跳转回对应日期。
@@ -58,13 +50,13 @@
      - 开启邮件验证**不影响**每分钟 Cron 自动向 iPhone 推送 Bark / 飞书 / 企微提醒。
 
 ### 方式 B：本地命令行一键部署（可选）
-若本机已安装 Node.js（`winget install OpenJS.NodeJS.LTS`），取消 [wrangler.toml](wrangler.toml) 中 `[[d1_databases]]` 注释后双击 `4-一键部署到Cloudflare向导.bat` 即可从本机部署。
+安装 Node.js 24 和 Python 3.11+，在项目目录执行 `npm install`，然后双击 `4-一键部署到Cloudflare向导.bat`。部署前请确认 Worker 名称和原有绑定，不要将本地生成的数据库 ID 提交到公开仓库。
 
 ---
 
 ## 三、 Cloudflare D1 底层运维手册（重置账密 / 重置数据库 / 常用 SQL）
 
-以下操作均在 **Cloudflare 控制台 → 存储和数据库 → D1 SQL 数据库 → `chrono-db` → 控制台（Console）** 中执行。
+以下操作在 Cloudflare 控制台中 `DB` 实际绑定的 D1 数据库的 **控制台（Console）** 中执行。
 
 ### 1. 查看账号列表 / 检查用户数据
 ```sql
@@ -112,9 +104,9 @@ DELETE FROM system_config WHERE key = 'jwt_secret';
   执行后重新打开网页，即可重新创建首个管理员账号。
 - **彻底清库重建表结构（恢复出厂状态）**：
   ```sql
-  DROP TABLE IF EXISTS push_subscriptions; DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS plans; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS system_config;
+DROP TABLE IF EXISTS reminder_deliveries; DROP TABLE IF EXISTS push_subscriptions; DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS plans; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS system_config;
   ```
-  执行后再重新运行本文「第 2 步」中的单行建表 SQL 即可。
+  彻底清库会丢失所有账号和记录。需要重新建表时请执行 [schema.sql](cloudflare/schema.sql) 并重新部署 Worker。
 
 ### 6. 查看即将触发的提醒任务
 ```sql
@@ -129,6 +121,7 @@ SELECT id, date, time, title, done, datetime(next_remind_at, 'unixepoch', '+8 ho
 | `plans` | 工作计划、分类、重复规则、`next_remind_at` 提醒时间戳、完成状态 |
 | `notes` | 每日随手记便签内容 |
 | `push_subscriptions` | iOS / 桌面浏览器原生 Web Push 设备订阅记录 |
+| `reminder_deliveries` | Cloudflare 各渠道与设备的临时投递状态及下一次重试时间 |
 
 ---
 
@@ -165,4 +158,17 @@ SELECT id, date, time, title, done, datetime(next_remind_at, 'unixepoch', '+8 ho
 1. **iOS Safari 添加到主屏幕（推荐）**：用 Safari 打开你的日历域名 → 底部 **「分享 → 添加到主屏幕」**，获得无地址栏的全屏毛玻璃桌面图标（长按任意日期卡片可呼出快捷新建菜单）。
 2. **开启 iPhone 锁屏推送**：
    - **Bark（最推荐，全版本通用）**：App Store 下载免费开源 **Bark** → 复制 Key → 填入日历右上角 **「提醒设置 → iPhone Bark 锁屏推送」** → 点 **「测试」**。
-   - **iOS 原生 Web Push（免装 Bark，需 HTTPS + iOS 16.4+）**：从主屏幕图标打开「行历」→ **「提醒设置」** → 点 **「订阅当前设备」** 并允许通知权限。
+   - **iOS 原生 Web Push（免装 Bark，需 HTTPS + iOS 16.4+）**：从主屏幕图标打开「行历」→ **「提醒设置」** → 点 **「订阅当前设备」** 并允许通知权限，最后点击 **「保存配置」**。测试渠道只读取当前草稿，不会替你保存配置。
+
+## 七、 本地回归测试
+
+在仓库根目录使用 Node.js 24 和 Python 3.11+。测试生成临时数据库，外部推送使用模拟响应。
+
+```sh
+npm install
+npm test
+python -m unittest discover -s tests
+npx wrangler deploy --dry-run
+```
+
+可选浏览器联调需本机安装 Chrome 和 Playwright（`npm install --no-save playwright`）。执行 `node tests/browser.cjs`，通过本地 Miniflare 启动 Worker 和 D1，在独立的无界面 Chrome 中检查升级和主要操作。

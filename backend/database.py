@@ -16,6 +16,12 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get("CHRONO_DATA_DIR", str(BASE_DIR / "data")))
 DB_PATH = DATA_DIR / "chrono.db"
 
+REMINDER_LABELS = {
+    "准点": 0, "准点提醒": 0, "提前5分": 5, "提前15分钟": 15, "提前15分": 15,
+    "提前30分钟": 30, "提前30分": 30, "提前1小时": 60, "提前1天": 1440,
+}
+REPEAT_LABELS = {"每天": "daily", "工作日": "workday", "每周": "weekly", "每月": "monthly", "每年": "yearly"}
+
 TZ_FALLBACK_OFFSETS = {
     "Asia/Shanghai": 8,
     "Asia/Singapore": 8,
@@ -27,7 +33,7 @@ TZ_FALLBACK_OFFSETS = {
 }
 
 
-def get_tz(tz_name: str) -> datetime.tzinfo:
+def get_tz(tz_name: str, local: Optional[datetime.datetime] = None) -> datetime.tzinfo:
     name = tz_name or "Asia/Shanghai"
     if ZoneInfo is not None:
         try:
@@ -35,6 +41,19 @@ def get_tz(tz_name: str) -> datetime.tzinfo:
         except Exception:
             pass
     hours = TZ_FALLBACK_OFFSETS.get(name, 8)
+    # The Windows stdlib may lack IANA data. Mirror modern rules for the three
+    # DST zones offered in the UI, resolving ambiguous times like fold=0.
+    if local and local.year >= 2007 and name in ("Europe/London", "America/New_York", "America/Los_Angeles"):
+        def sunday(month, day, hour):
+            start = datetime.datetime(local.year, month, day, hour)
+            return start + datetime.timedelta(days=(6 - start.weekday()) % 7)
+
+        if name == "Europe/London":
+            start, end = sunday(3, 25, 2), sunday(10, 25, 2)
+        else:
+            start, end = sunday(3, 8, 3), sunday(11, 1, 2)
+        if start <= local < end:
+            hours += 1
     return datetime.timezone(datetime.timedelta(hours=hours))
 
 
@@ -112,6 +131,30 @@ def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_plans_user_date ON plans(user_id, date);
             CREATE INDEX IF NOT EXISTS idx_plans_due ON plans(done, next_remind_at);
+            CREATE INDEX IF NOT EXISTS idx_plans_desktop ON plans(user_id, done, desktop_ack, next_remind_at);
+            CREATE INDEX IF NOT EXISTS idx_plans_pending ON plans(next_remind_at)
+            WHERE done=0 AND (last_reminded_at IS NULL OR last_reminded_at < next_remind_at);
+
+            CREATE TABLE IF NOT EXISTS notification_outbox (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                remind_at INTEGER NOT NULL,
+                channel TEXT NOT NULL,
+                subscription_id INTEGER NOT NULL DEFAULT 0,
+                attempt INTEGER NOT NULL DEFAULT 0,
+                retry_at INTEGER NOT NULL,
+                UNIQUE(plan_id, user_id, remind_at, channel, subscription_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_notification_retry ON notification_outbox(retry_at);
+
+            CREATE TRIGGER IF NOT EXISTS cancel_obsolete_deliveries
+            AFTER UPDATE OF done, next_remind_at, last_reminded_at ON plans
+            WHEN NEW.done OR NEW.next_remind_at IS NOT OLD.next_remind_at
+              OR NEW.last_reminded_at IS NULL
+            BEGIN
+                DELETE FROM notification_outbox WHERE plan_id=OLD.id;
+            END;
 
             CREATE TABLE IF NOT EXISTS notes (
                 id TEXT PRIMARY KEY,
@@ -190,9 +233,8 @@ def compute_remind_epoch(date_str: str, time_str: str, remind_str: str, tz_name:
         offset_minutes = int(str(remind_str).strip())
     except ValueError:
         # Backward compat with text labels if imported
-        mapping = {"准点": 0, "准点提醒": 0, "提前5分": 5, "提前15分钟": 15, "提前15分": 15, "提前30分钟": 30, "提前1小时": 60}
-        if remind_str in mapping:
-            offset_minutes = mapping[remind_str]
+        if remind_str in REMINDER_LABELS:
+            offset_minutes = REMINDER_LABELS[remind_str]
         else:
             return None
 
@@ -202,10 +244,9 @@ def compute_remind_epoch(date_str: str, time_str: str, remind_str: str, tz_name:
             hh, mm = map(int, time_str.split(":")[:2])
         else:
             hh, mm = 9, 0  # Default 09:00 for all-day plans with reminder
-        tz = get_tz(tz_name)
-        dt = datetime.datetime(y, m, d, hh, mm, 0, tzinfo=tz)
-        remind_dt = dt - datetime.timedelta(minutes=offset_minutes)
-        return int(remind_dt.timestamp())
+        local = datetime.datetime(y, m, d, hh, mm)
+        dt = local.replace(tzinfo=get_tz(tz_name, local))
+        return int(dt.timestamp()) - offset_minutes * 60
     except Exception:
         return None
 
@@ -213,8 +254,7 @@ def compute_remind_epoch(date_str: str, time_str: str, remind_str: str, tz_name:
 def compute_next_repeat_date(date_str: str, repeat_rule: str) -> Optional[str]:
     if not repeat_rule:
         return None
-    rule_map = {"每天": "daily", "工作日": "workday", "每周": "weekly", "每月": "monthly", "每年": "yearly"}
-    rule = rule_map.get(repeat_rule, repeat_rule)
+    rule = REPEAT_LABELS.get(repeat_rule, repeat_rule)
     try:
         y, m, d = map(int, date_str.split("-"))
         cur = datetime.date(y, m, d)

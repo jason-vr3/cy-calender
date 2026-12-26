@@ -38,6 +38,25 @@ CREATE TABLE IF NOT EXISTS plans (
 
 CREATE INDEX IF NOT EXISTS idx_plans_user_date ON plans(user_id, date);
 CREATE INDEX IF NOT EXISTS idx_plans_due ON plans(done, next_remind_at);
+CREATE INDEX IF NOT EXISTS idx_plans_pending ON plans(next_remind_at)
+    WHERE done = 0 AND next_remind_at IS NOT NULL AND (last_reminded_at IS NULL OR last_reminded_at < next_remind_at);
+CREATE INDEX IF NOT EXISTS idx_plans_desktop ON plans(user_id, next_remind_at)
+    WHERE done = 0 AND desktop_ack = 0;
+
+CREATE TABLE IF NOT EXISTS reminder_deliveries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL,
+    trigger_at INTEGER NOT NULL,
+    channel TEXT NOT NULL,
+    subscription_id INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER,
+    last_error TEXT,
+    UNIQUE (trigger_at, plan_id, user_id, channel, subscription_id)
+);
+CREATE INDEX IF NOT EXISTS idx_delivery_retry ON reminder_deliveries(retry_at) WHERE retry_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_delivery_plan ON reminder_deliveries(plan_id, user_id);
 
 CREATE TABLE IF NOT EXISTS notes (
     id TEXT PRIMARY KEY,

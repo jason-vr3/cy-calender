@@ -1,19 +1,17 @@
 name = "chrono-calendar"
 main = "cloudflare/src/worker.js"
 compatibility_date = "2025-02-01"
+keep_vars = true
 
 # 挂载统一前端静态资源目录 (HTML / CSS / JS / PWA)
 [assets]
 directory = "./frontend"
 binding = "ASSETS"
 
-# D1 数据库绑定 (`DB`) 与环境变量 (`APP_ORIGIN`) 建议直接在 Cloudflare 控制台 Settings -> Bindings / Variables 中配置，
-# 避免在公开 Git 仓库中暴露个人数据库 ID 或域名。
-# 若使用本地命令行部署，可取消下方注释并填入你自己的信息：
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "chrono-db"
-# database_id = "你的D1数据库ID"
+# 已部署的 Worker 继承同名 D1 绑定。首次部署前请阅读 README 的数据库说明。
+# 不要将私人数据库 ID 提交到公共仓库。
+[[d1_databases]]
+binding = "DB"
 
 # 云端 24 小时全自动定时提醒巡检（每 1 分钟自动执行一次）
 [triggers]

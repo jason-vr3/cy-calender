@@ -1,4 +1,4 @@
-const CACHE_NAME = "chrono-glass-v3";
+const CACHE_NAME = "chrono-glass-v4";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -10,7 +10,7 @@ const STATIC_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
   );
   self.skipWaiting();
 });
@@ -18,7 +18,8 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => /^chrono-glass-v\d+$/.test(k) && k !== CACHE_NAME)
+        .map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
@@ -26,20 +27,20 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith("/api/") || event.request.method !== "GET") {
-    return;
-  }
-  event.respondWith(
-    fetch(event.request)
-      .then((res) => {
-        if (res && res.status === 200) {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/index.html")))
-  );
+  if (event.request.method !== "GET" || url.origin !== self.location.origin ||
+      !STATIC_ASSETS.includes(url.pathname)) return;
+  // Keep one cache entry across notification links such as /?date=YYYY-MM-DD.
+  const key = url.pathname;
+  const response = fetch(event.request);
+  event.waitUntil(response.then(res => {
+    if (!res.ok || res.redirected || res.type !== "basic") return;
+    const copy = res.clone();
+    return caches.open(CACHE_NAME).then(cache => cache.put(key, copy));
+  }).catch(() => {}));
+  event.respondWith(response.catch(async () => {
+    const cache = await caches.open(CACHE_NAME);
+    return (await cache.match(key)) || Response.error();
+  }));
 });
 
 self.addEventListener("push", (event) => {

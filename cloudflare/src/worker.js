@@ -7,15 +7,24 @@ const PBKDF2_ITERS = 100000;
 const GRACE_WINDOW_SEC = 7200;
 let schemaInitialized = false;
 
-const TZ_OFFSETS = {
-  "Asia/Shanghai": 8,
-  "Asia/Singapore": 8,
-  "Asia/Tokyo": 9,
-  "Europe/London": 0,
-  "America/New_York": -5,
-  "America/Los_Angeles": -8,
-  "UTC": 0
-};
+const TIME_ZONES = new Set([
+  "Asia/Shanghai", "Asia/Singapore", "Asia/Tokyo", "Europe/London",
+  "America/New_York", "America/Los_Angeles", "UTC"
+]);
+const zoneFormats = new Map();
+// Only for identifying pending timestamps written before the IANA conversion.
+const LEGACY_STANDARD_HOURS = new Map([
+  ["Europe/London", 0], ["America/New_York", -5], ["America/Los_Angeles", -8]
+]);
+const REMINDER_LABELS = new Map([
+  ["准点", "0"], ["准点提醒", "0"], ["提前5分", "5"], ["提前15分钟", "15"],
+  ["提前15分", "15"], ["提前30分钟", "30"], ["提前30分", "30"],
+  ["提前1小时", "60"], ["提前1天", "1440"]
+]);
+const REPEAT_LABELS = new Map([
+  ["每天", "daily"], ["工作日", "workday"], ["每周", "weekly"],
+  ["每月", "monthly"], ["每年", "yearly"]
+]);
 
 // ==========================================================================
 // Encoding & Web Crypto Helpers
@@ -120,7 +129,8 @@ async function ensureVapidKeys(db) {
   }
   const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
-  await db.prepare("INSERT OR REPLACE INTO system_config(key, value) VALUES ('vapid_jwk', ?)").bind(JSON.stringify(jwk)).run();
+  const saved = await db.prepare("INSERT OR IGNORE INTO system_config(key, value) VALUES ('vapid_jwk', ?)").bind(JSON.stringify(jwk)).run();
+  if (!saved.meta.changes) return ensureVapidKeys(db); // Another cold start initialized the key first.
   const pubRaw = concatBytes(new Uint8Array([0x04]), b64urlDecode(jwk.x), b64urlDecode(jwk.y));
   return { jwk, publicKeyB64: b64urlEncode(pubRaw) };
 }
@@ -186,6 +196,7 @@ async function sendNativeWebPush(sub, payloadStr, vapid) {
 
   return fetch(sub.endpoint, {
     method: "POST",
+    signal: AbortSignal.timeout(12000),
     headers: {
       "Content-Type": "application/octet-stream",
       "Content-Encoding": "aes128gcm",
@@ -235,6 +246,24 @@ async function ensureSchema(db) {
     )`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_plans_user_date ON plans(user_id, date)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS idx_plans_due ON plans(done, next_remind_at)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_plans_pending ON plans(next_remind_at)
+      WHERE done = 0 AND next_remind_at IS NOT NULL AND (last_reminded_at IS NULL OR last_reminded_at < next_remind_at)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_plans_desktop ON plans(user_id, next_remind_at)
+      WHERE done = 0 AND desktop_ack = 0`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS reminder_deliveries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      plan_id TEXT NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL,
+      trigger_at INTEGER NOT NULL,
+      channel TEXT NOT NULL,
+      subscription_id INTEGER NOT NULL DEFAULT 0,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      retry_at INTEGER,
+      last_error TEXT,
+      UNIQUE (trigger_at, plan_id, user_id, channel, subscription_id)
+    )`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_delivery_retry ON reminder_deliveries(retry_at) WHERE retry_at IS NOT NULL`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS idx_delivery_plan ON reminder_deliveries(plan_id, user_id)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS notes (
       id TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL,
@@ -274,34 +303,59 @@ async function getConfig(db, key, defVal = "") {
   return r ? r.value : defVal;
 }
 
-function computeRemindEpoch(dateStr, timeStr, remindStr, tzName) {
-  if (remindStr === null || remindStr === undefined || String(remindStr).trim() === "") return null;
-  const map = { "准点": 0, "准点提醒": 0, "提前5分": 5, "提前15分钟": 15, "提前15分": 15, "提前30分钟": 30, "提前1小时": 60 };
-  let offsetMin = parseInt(String(remindStr).trim(), 10);
-  if (Number.isNaN(offsetMin)) {
-    if (remindStr in map) offsetMin = map[remindStr];
-    else return null;
+function offsetAt(ms, zone) {
+  if (!zoneFormats.has(zone)) {
+    zoneFormats.set(zone, new Intl.DateTimeFormat("en-US", {
+      timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric",
+      day: "numeric", hour: "numeric", minute: "numeric"
+    }));
   }
-  try {
-    const [y, m, d] = dateStr.split("-").map(Number);
-    let hh = 9, mm = 0;
-    if (timeStr && timeStr.includes(":")) {
-      const tp = timeStr.split(":");
-      hh = parseInt(tp[0], 10) || 0;
-      mm = parseInt(tp[1], 10) || 0;
+  const parts = {};
+  for (const { type, value } of zoneFormats.get(zone).formatToParts(ms)) {
+    if (type !== "literal") parts[type] = Number(value);
+  }
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - ms;
+}
+
+function computeRemindEpoch(dateStr, timeStr, remindStr, tzName) {
+  const label = String(remindStr ?? "").trim();
+  if (!label) return null;
+  const minutes = Number(REMINDER_LABELS.get(label) ?? label);
+  const wall = Date.parse(dateStr + "T" + (timeStr || "09:00") + ":00Z");
+  if (!Number.isFinite(wall) || !Number.isSafeInteger(minutes)) return null;
+  const zone = TIME_ZONES.has(tzName) ? tzName : "Asia/Shanghai";
+  // Prefer the first occurrence at a fall overlap. In a spring gap, using the
+  // pre-transition offset moves a nonexistent wall time forward by the gap.
+  const first = wall - offsetAt(wall - 86400000, zone);
+  const adjusted = wall - offsetAt(first, zone);
+  const utc = adjusted !== first && adjusted + offsetAt(adjusted, zone) === wall ? adjusted : first;
+  return Math.floor(utc / 1000) - minutes * 60;
+}
+
+function* rescheduledPlans(rows, previousZone, zone) {
+  for (const p of rows) {
+    const next = computeRemindEpoch(p.date, p.time, p.remind, zone);
+    if (next === null || next === p.next_remind_at) continue;
+    // An explicit snooze or imported override need not match the plan's clock.
+    // Only replace our previous schedule, including the old fixed-offset bug.
+    if (LEGACY_STANDARD_HOURS.has(previousZone)) {
+      const wall = Date.parse(p.date + "T" + (p.time || "09:00") + ":00Z") / 1000;
+      const minutes = Number(REMINDER_LABELS.get(p.remind) ?? p.remind);
+      const old = wall - LEGACY_STANDARD_HOURS.get(previousZone) * 3600 - minutes * 60;
+      if (old === p.next_remind_at) {
+        yield [p.id, p.next_remind_at, next];
+        continue;
+      }
     }
-    const tzHours = TZ_OFFSETS[tzName || "Asia/Shanghai"] ?? 8;
-    const utcMs = Date.UTC(y, m - 1, d, hh, mm, 0) - tzHours * 3600 * 1000 - offsetMin * 60 * 1000;
-    return Math.floor(utcMs / 1000);
-  } catch {
-    return null;
+    if (zone !== previousZone && p.next_remind_at === computeRemindEpoch(p.date, p.time, p.remind, previousZone)) {
+      yield [p.id, p.next_remind_at, next];
+    }
   }
 }
 
 function computeNextRepeatDate(dateStr, repeatRule) {
   if (!repeatRule) return null;
-  const rMap = { "每天": "daily", "工作日": "workday", "每周": "weekly", "每月": "monthly", "每年": "yearly" };
-  const rule = rMap[repeatRule] || repeatRule;
+  const rule = REPEAT_LABELS.get(repeatRule) || repeatRule;
   const [y, m, d] = dateStr.split("-").map(Number);
   const cur = new Date(Date.UTC(y, m - 1, d));
 
@@ -324,6 +378,178 @@ function computeNextRepeatDate(dateStr, repeatRule) {
     return null;
   }
   return `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, "0")}-${String(cur.getUTCDate()).padStart(2, "0")}`;
+}
+
+// Keep the same field rules for online writes and portable backups.
+function invalid(detail) {
+  throw { status: 400, detail };
+}
+
+function requireDate(value) {
+  const date = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value);
+  if (!date || value.startsWith("0000-") || !Number.isFinite(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== value) {
+    invalid("日期必须是有效的 YYYY-MM-DD");
+  }
+  return value;
+}
+
+function textField(row, key, required = false) {
+  const value = row[key] ?? "";
+  if (typeof value !== "string" || (required && !value.trim())) invalid(key + " 必须是有效文本");
+  return value;
+}
+
+function flag(row, key, fallback = 0) {
+  const value = key in row ? row[key] : fallback;
+  if (![true, false, 0, 1].includes(value)) invalid(key + " 必须是布尔值或 0、1");
+  return Number(value);
+}
+
+function planFields(row) {
+  const date = requireDate(row?.date);
+  const title = textField(row, "title", true);
+  const details = textField(row, "details");
+  const time = textField(row, "time");
+  if (time && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)) invalid("时间必须是有效的 HH:MM");
+  const cat = textField(row, "cat") || "work";
+  if (!["work", "urgent", "personal", "cycle"].includes(cat)) invalid("无效计划分类");
+  const rule = textField(row, "repeat");
+  const repeat = REPEAT_LABELS.get(rule) ?? rule;
+  if (!["", "daily", "workday", "weekly", "monthly", "yearly"].includes(repeat)) invalid("无效重复设置");
+  const raw = Number.isInteger(row.remind) ? String(row.remind) : textField(row, "remind").trim();
+  const remind = REMINDER_LABELS.get(raw) ?? raw;
+  if (remind && !/^\d{1,5}$/.test(remind)) invalid("无效提醒时间");
+  return { date, time, title, details, cat, remind, repeat, done: flag(row, "done") };
+}
+
+function noteFields(row) {
+  return {
+    date: requireDate(row?.date),
+    content: textField(row, "content", true),
+    time_label: textField(row, "time_label") || textField(row, "time"),
+    pinned: flag(row, "pinned")
+  };
+}
+
+function epoch(value) {
+  if (value !== null && (!Number.isInteger(value) || value < -62135596800 || value > 253402300799)) {
+    invalid("备份提醒时间戳无效");
+  }
+  return value;
+}
+
+function stamp(row, name, fallback) {
+  const value = textField(row, name);
+  if (!value) return fallback;
+  if (!Number.isFinite(Date.parse(value))) invalid(name + " 必须是有效的 ISO 日期时间");
+  requireDate(value.slice(0, 10));
+  return value;
+}
+
+// One bound JSON array per statement, with room below D1's string limit.
+// The caller sends every chunk in ONE atomic D1 batch.
+function* jsonChunks(rows) {
+  let chunk = [], size = 2;
+  for (const row of rows) {
+    const item = JSON.stringify(row);
+    // UTF-8 uses at most three bytes per UTF-16 code unit. Avoid allocating
+    // a second byte buffer for every small item in a long calendar history.
+    const bytes = (item.length < 65536 ? item.length * 3 : enc.encode(item).length) + 1;
+    if (chunk.length && size + bytes > 256 * 1024) {
+      yield "[" + chunk.join(",") + "]";
+      chunk = [];
+      size = 2;
+    }
+    if (bytes + 2 > 2000000) invalid("单条记录超过 D1 大小限制");
+    chunk.push(item);
+    size += bytes;
+  }
+  if (chunk.length) yield "[" + chunk.join(",") + "]";
+}
+
+function* restoreRows(table, rows, user, stampNow, missingIdPrefix) {
+  const seen = new Set();
+  const now = Math.floor(Date.parse(stampNow) / 1000);
+  for (const [index, row] of rows.entries()) {
+    if (!row || typeof row !== "object" || Array.isArray(row)) invalid("备份包含无效记录");
+    const id = "id" in row ? row.id : table[0] + "_" + missingIdPrefix + "_" + index;
+    if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) || seen.has(id)) {
+      invalid("备份记录 ID 格式错误或重复");
+    }
+    seen.add(id);
+    const values = table === "plans" ? planFields(row) : noteFields(row);
+    if (table === "plans") {
+      const next = "next_remind_at" in row ? epoch(row.next_remind_at)
+        : computeRemindEpoch(values.date, values.time, values.remind, user.timezone);
+      values.next_remind_at = next;
+      // Legacy exports lack delivery state. Never replay a past reminder by default.
+      values.last_reminded_at = "last_reminded_at" in row ? epoch(row.last_reminded_at)
+        : (next !== null && next <= now ? next : null);
+      values.desktop_ack = flag(row, "desktop_ack", 1);
+    }
+    yield {
+      id, ...values,
+      created_at: stamp(row, "created_at", stampNow),
+      updated_at: stamp(row, "updated_at", stampNow)
+    };
+  }
+}
+
+async function restoreBackup(db, user, payload) {
+  if (!payload || typeof payload !== "object" || !("plans" in payload || "notes" in payload)) {
+    invalid("备份中没有计划或随手记字段");
+  }
+  const { plans = [], notes = [] } = payload;
+  if (!Array.isArray(plans) || !Array.isArray(notes)) invalid("plans 和 notes 必须是数组");
+  const missingId = row => row?.id === undefined;
+  let prefix = "";
+  if (plans.some(missingId) || notes.some(missingId)) {
+    // Retrying a legacy backup with missing IDs must not create new copies.
+    const digest = await crypto.subtle.digest("SHA-256", enc.encode(JSON.stringify(payload)));
+    prefix = user.id + "_" + toHex(digest).slice(0, 16);
+  }
+  const nowIso = new Date().toISOString();
+  const writes = [];
+  for (const [table, rows, columns] of [
+    ["plans", plans, "date time title details cat remind repeat done next_remind_at last_reminded_at desktop_ack created_at updated_at"],
+    ["notes", notes, "date time_label content pinned created_at updated_at"]
+  ]) {
+    const fields = columns.split(" ");
+    const select = fields.map(key => `json_extract(value, '$.${key}')`).join(", ");
+    const update = fields.map(key => `${key}=excluded.${key}`).join(", ");
+    // A different owner forces a NOT NULL violation. D1 rolls back every
+    // statement in the batch, including previously processed chunks/tables.
+    const sql = `INSERT INTO ${table} (id, user_id, ${fields.join(", ")})
+      SELECT json_extract(value, '$.id'), ?, ${select} FROM json_each(?) WHERE true
+      ON CONFLICT(id) DO UPDATE SET
+        user_id=CASE WHEN ${table}.user_id=excluded.user_id THEN excluded.user_id END,
+        ${update}`;
+    const records = restoreRows(table, rows, user, nowIso, prefix);
+    for (const chunk of jsonChunks(records)) writes.push(db.prepare(sql).bind(user.id, chunk));
+  }
+  if (writes.length) {
+    try {
+      await db.batch(writes);
+    } catch (err) {
+      if (/NOT NULL constraint failed: (plans|notes)\.user_id/i.test(String(err) + " " + err.cause)) {
+        throw { status: 409, detail: "备份记录 ID 与其他账号冲突，未导入任何记录" };
+      }
+      throw err;
+    }
+  }
+  return { ok: true, imported_plans: plans.length, imported_notes: notes.length };
+}
+
+// Read both lists from a consistent D1 snapshot in one round trip.
+async function calendarRows(db, userId, range = null) {
+  const filter = range ? " AND date BETWEEN ? AND ?" : "";
+  const args = range ? [userId, range.from, range.to] : [userId];
+  const [plans, notes] = await db.batch([
+    db.prepare("SELECT * FROM plans WHERE user_id = ?" + filter + " ORDER BY date, time").bind(...args),
+    db.prepare("SELECT * FROM notes WHERE user_id = ?" + filter + " ORDER BY created_at DESC").bind(...args)
+  ]);
+  return { plans: plans.results, notes: notes.results };
 }
 
 function serializeUser(u) {
@@ -379,140 +605,123 @@ function parseBarkTarget(rawKey) {
   return { url: "https://api.day.app/push", key: val };
 }
 
-async function dispatchNotifications(db, userRow, plan, appOrigin = "", channelFilter = "all") {
-  let cfg = {};
-  try { cfg = JSON.parse(userRow.notify_config || "{}"); } catch {}
+const CHANNELS = {
+  bark: "iPhone Bark", webpush: "Web Push", serverchan: "微信Server酱", wecom: "企业微信",
+  feishu: "飞书", dingtalk: "钉钉", webhook: "Webhook", email: "邮件(Resend)"
+};
 
-  const timePre = plan.time ? `${plan.time} ` : "";
-  const title = `行历提醒 · ${timePre}${plan.title}`;
-  const detailsLine = plan.details ? `\n备注：${plan.details}` : "";
-  const body = `日期：${plan.date} ${plan.time || "全天"}\n事项：${plan.title}${detailsLine}`;
-  const jumpUrl = appOrigin ? `${appOrigin}/?date=${plan.date}` : "";
-  const sent = [];
+function notificationSettings(row) {
+  try { return JSON.parse(row.notify_config) || {}; } catch { return {}; }
+}
 
-  // 1. iPhone Bark Push
-  if ((channelFilter === "all" || channelFilter === "bark") && (cfg.bark_enabled || channelFilter === "bark")) {
-    const target = parseBarkTarget(cfg.bark_key);
-    if (target) {
-      const payload = {
-        device_key: target.key,
-        title,
-        body,
-        group: "行历Chrono",
-        level: cfg.bark_level || "timeSensitive",
-        sound: "bell"
-      };
-      if (jumpUrl) payload.url = jumpUrl;
-      if (payload.level === "critical") payload.volume = 5;
-      try {
-        const r = await fetch(target.url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json; charset=utf-8" },
-          body: JSON.stringify(payload)
-        });
-        if (r.ok) sent.push("iPhone Bark");
-      } catch {}
+async function notificationTargets(db, userId, cfg, filter = "all") {
+  const targets = [];
+  for (const channel of Object.keys(CHANNELS)) {
+    if (filter === "all" ? !cfg[channel + "_enabled"] : filter !== channel) continue;
+    if (channel === "webpush") {
+      const { results } = await db.prepare(
+        "SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?"
+      ).bind(userId).all();
+      for (const sub of results) targets.push({ channel, sub });
+    } else {
+      targets.push({ channel });
     }
   }
+  return targets;
+}
 
-  // 2. Native Web Push (iOS Home Screen PWA & Desktop)
-  if ((channelFilter === "all" || channelFilter === "webpush") && (cfg.webpush_enabled || channelFilter === "webpush")) {
-    try {
-      const vapid = await ensureVapidKeys(db);
-      const { results } = await db.prepare("SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?").bind(userRow.id).all();
-      let okCnt = 0;
-      const wpJson = JSON.stringify({ id: plan.id || "test", title, body: `${plan.date} · ${plan.title}`, date: plan.date });
-      for (const sub of results || []) {
-        try {
-          const resp = await sendNativeWebPush(sub, wpJson, vapid);
-          if (resp.status === 404 || resp.status === 410) {
-            await db.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(sub.id).run();
-          } else if (resp.ok || resp.status === 201) {
-            okCnt++;
-          }
-        } catch {}
+function postJson(url, payload, headers = {}) {
+  return fetch(url, {
+    method: "POST", signal: AbortSignal.timeout(12000),
+    headers: { "Content-Type": "application/json; charset=utf-8", ...headers },
+    body: JSON.stringify(payload)
+  });
+}
+
+async function sendNotification(db, cfg, plan, appOrigin, { channel, sub }) {
+  const title = `行历提醒 · ${plan.time ? plan.time + " " : ""}${plan.title}`;
+  const detailsLine = plan.details ? `\n备注：${plan.details}` : "";
+  const body = `日期：${plan.date} ${plan.time || "全天"}\n事项：${plan.title}${detailsLine}`;
+  const invalid = { error: "missing configuration" };
+
+  try {
+    let response;
+    switch (channel) {
+      case "bark": {
+        const target = parseBarkTarget(cfg.bark_key);
+        if (!target) return invalid;
+        const payload = {
+          device_key: target.key, title, body, group: "行历Chrono",
+          level: cfg.bark_level || "timeSensitive", sound: "bell"
+        };
+        if (appOrigin) payload.url = `${appOrigin}/?date=${plan.date}`;
+        if (payload.level === "critical") payload.volume = 5;
+        response = await postJson(target.url, payload);
+        break;
       }
-      if (okCnt > 0) sent.push(`Web Push(${okCnt}台设备)`);
-    } catch {}
+      case "webpush": {
+        if (!sub) return invalid;
+        const message = JSON.stringify({ id: plan.id || "test", title, body: `${plan.date} · ${plan.title}`, date: plan.date });
+        response = await sendNativeWebPush(sub, message, await ensureVapidKeys(db));
+        if (response.status === 404 || response.status === 410) {
+          await db.prepare("DELETE FROM push_subscriptions WHERE id = ?").bind(sub.id).run();
+        }
+        break;
+      }
+      case "serverchan":
+        if (!cfg.serverchan_key) return invalid;
+        response = await fetch(`https://sctapi.ftqq.com/${cfg.serverchan_key.trim()}.send`, {
+          method: "POST", signal: AbortSignal.timeout(12000), body: new URLSearchParams({ title, desp: body })
+        });
+        break;
+      case "wecom":
+        if (!cfg.wecom_webhook) return invalid;
+        response = await postJson(cfg.wecom_webhook.trim(), { msgtype: "text", text: { content: `${title}\n${body}` } });
+        break;
+      case "feishu":
+        if (!cfg.feishu_webhook) return invalid;
+        response = await postJson(cfg.feishu_webhook.trim(), { msg_type: "text", content: { text: `${title}\n${body}` } });
+        break;
+      case "dingtalk":
+        if (!cfg.dingtalk_webhook) return invalid;
+        response = await postJson(cfg.dingtalk_webhook.trim(), { msgtype: "text", text: { content: `【行历】${title}\n${body}` } });
+        break;
+      case "webhook":
+        if (!cfg.webhook_url) return invalid;
+        response = await postJson(cfg.webhook_url.trim(), { event: "chrono_reminder", title, body, plan });
+        break;
+      case "email":
+        if (!cfg.email_to || !cfg.resend_api_key) return invalid;
+        response = await postJson("https://api.resend.com/emails", {
+          from: cfg.resend_from || "onboarding@resend.dev", to: [cfg.email_to.trim()], subject: title, text: body
+        }, { Authorization: `Bearer ${cfg.resend_api_key.trim()}` });
+        break;
+      default:
+        return invalid;
+    }
+    // Release the connection. Never put provider URLs, tokens or message text into the retry log.
+    if (response.body) await response.body.cancel().catch(() => {});
+    if (response.ok) return { ok: true };
+    const status = response.status;
+    return { error: `HTTP ${status}`, retry: status >= 500 || [408, 425, 429].includes(status) };
+  } catch {
+    return { error: "delivery failed", retry: true };
   }
+}
 
-  // 3. Server酱 (WeChat)
-  if ((channelFilter === "all" || channelFilter === "serverchan") && cfg.serverchan_enabled && cfg.serverchan_key) {
-    try {
-      const form = new URLSearchParams({ title, desp: body });
-      const r = await fetch(`https://sctapi.ftqq.com/${cfg.serverchan_key.trim()}.send`, { method: "POST", body: form });
-      if (r.ok) sent.push("微信Server酱");
-    } catch {}
+// Interactive push and settings tests never create background retries.
+async function dispatchNotifications(db, userRow, plan, appOrigin = "", channelFilter = "all") {
+  const cfg = notificationSettings(userRow);
+  const targets = await notificationTargets(db, userRow.id, cfg, channelFilter);
+  const sent = [];
+  let webPushCount = 0;
+  for (const target of targets) {
+    const result = await sendNotification(db, cfg, plan, appOrigin, target);
+    if (!result.ok) continue;
+    if (target.channel === "webpush") webPushCount++;
+    else sent.push(CHANNELS[target.channel]);
   }
-
-  // 4. 企业微信
-  if ((channelFilter === "all" || channelFilter === "wecom") && cfg.wecom_enabled && cfg.wecom_webhook) {
-    try {
-      const r = await fetch(cfg.wecom_webhook.trim(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ msgtype: "text", text: { content: `${title}\n${body}` } })
-      });
-      if (r.ok) sent.push("企业微信");
-    } catch {}
-  }
-
-  // 5. 飞书
-  if ((channelFilter === "all" || channelFilter === "feishu") && cfg.feishu_enabled && cfg.feishu_webhook) {
-    try {
-      const r = await fetch(cfg.feishu_webhook.trim(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ msg_type: "text", content: { text: `${title}\n${body}` } })
-      });
-      if (r.ok) sent.push("飞书");
-    } catch {}
-  }
-
-  // 6. 钉钉
-  if ((channelFilter === "all" || channelFilter === "dingtalk") && cfg.dingtalk_enabled && cfg.dingtalk_webhook) {
-    try {
-      const r = await fetch(cfg.dingtalk_webhook.trim(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ msgtype: "text", text: { content: `【行历】${title}\n${body}` } })
-      });
-      if (r.ok) sent.push("钉钉");
-    } catch {}
-  }
-
-  // 7. 自定义 Webhook
-  if ((channelFilter === "all" || channelFilter === "webhook") && cfg.webhook_enabled && cfg.webhook_url) {
-    try {
-      const r = await fetch(cfg.webhook_url.trim(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ event: "chrono_reminder", title, body, plan })
-      });
-      if (r.ok) sent.push("Webhook");
-    } catch {}
-  }
-
-  // 8. Resend HTTP Email
-  if ((channelFilter === "all" || channelFilter === "email") && cfg.email_enabled && cfg.email_to && cfg.resend_api_key) {
-    try {
-      const r = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${cfg.resend_api_key.trim()}`
-        },
-        body: JSON.stringify({
-          from: cfg.resend_from || "onboarding@resend.dev",
-          to: [cfg.email_to.trim()],
-          subject: title,
-          text: body
-        })
-      });
-      if (r.ok) sent.push("邮件(Resend)");
-    } catch {}
-  }
-
+  if (webPushCount) sent.push(`Web Push(${webPushCount}台设备)`);
   return sent;
 }
 
@@ -544,34 +753,94 @@ async function maybeSpawnNextRepeat(db, planRow, userTz) {
   return created ? serializePlan(created) : null;
 }
 
+const RETRY_SECONDS = [60, 300, 900];
+
+// Keep retries for text-only edits. Discard old deliveries on completion,
+// rescheduling or deletion, also for legacy stores without FK cascades.
+async function applyPlanChange(db, planId, userId, change) {
+  const prune = db.prepare(
+    `DELETE FROM reminder_deliveries WHERE plan_id = ?1 AND user_id = ?2 AND NOT EXISTS (
+       SELECT 1 FROM plans WHERE id = ?1 AND user_id = ?2 AND done = 0
+        AND next_remind_at = reminder_deliveries.trigger_at AND last_reminded_at >= next_remind_at
+     )`
+  ).bind(planId, userId);
+  await db.batch([change, prune]);
+}
+
+// D1 commits a batch atomically. Record every destination before making the
+// occurrence visible to the desktop poller, including on concurrent cron ticks.
+async function queueReminder(db, plan, now) {
+  const fresh = now - plan.next_remind_at <= GRACE_WINDOW_SEC;
+  const targets = fresh ? await notificationTargets(db, plan.user_id, notificationSettings(plan)) : [];
+  const pending = `id = ? AND user_id = ? AND next_remind_at = ? AND done = 0
+    AND (last_reminded_at IS NULL OR last_reminded_at < next_remind_at)`;
+  const key = [plan.id, plan.user_id, plan.next_remind_at];
+  const statements = targets.map(({ channel, sub }) => db.prepare(
+    `INSERT OR IGNORE INTO reminder_deliveries (plan_id, user_id, trigger_at, channel, subscription_id, retry_at)
+     SELECT id, user_id, next_remind_at, ?, ?, ? FROM plans WHERE ${pending}`
+  ).bind(channel, sub?.id || 0, now, ...key));
+  statements.push(db.prepare(
+    `UPDATE plans SET last_reminded_at = ?, desktop_ack = ? WHERE ${pending}`
+  ).bind(now, fresh ? 0 : 1, ...key));
+  const results = await db.batch(statements);
+  if (results.at(-1).meta.changes && plan.repeat) {
+    await maybeSpawnNextRepeat(db, plan, plan.timezone || "Asia/Shanghai");
+  }
+}
+
+async function deliverQueued(db, appOrigin, now) {
+  // Keeping completed rows during the grace window prevents duplicate sends.
+  await db.prepare("DELETE FROM reminder_deliveries WHERE trigger_at < ?").bind(now - GRACE_WINDOW_SEC).run();
+  const { results } = await db.prepare(
+    `SELECT id, attempts FROM reminder_deliveries
+     WHERE retry_at <= ? AND attempts <= ? ORDER BY retry_at LIMIT 50`
+  ).bind(now, RETRY_SECONDS.length).all();
+
+  for (const job of results) {
+    // Claim with a lease. If a worker exits mid-send, a later tick may recover.
+    const started = Math.floor(Date.now() / 1000);
+    const claim = db.prepare(
+      `UPDATE reminder_deliveries SET retry_at = ?, attempts = attempts + 1, last_error = 'interrupted'
+       WHERE id = ? AND attempts = ? AND retry_at <= ?`
+    ).bind(started + 120, job.id, job.attempts, now);
+    // Re-read the active plan, user settings and device at send time. A snooze,
+    // completion, deletion or unsubscribe invalidates outstanding retries.
+    const details = db.prepare(
+      `SELECT p.*, u.notify_config, d.channel, s.id AS sub_id, s.endpoint, s.p256dh, s.auth
+       FROM reminder_deliveries d JOIN plans p ON p.id = d.plan_id AND p.user_id = d.user_id
+       JOIN users u ON u.id = d.user_id
+       LEFT JOIN push_subscriptions s ON s.id = d.subscription_id AND s.user_id = d.user_id
+       WHERE d.id = ? AND p.done = 0 AND p.next_remind_at = d.trigger_at AND p.last_reminded_at >= d.trigger_at`
+    ).bind(job.id);
+    const [lease, info] = await db.batch([claim, details]);
+    if (!lease.meta.changes) continue;
+    const row = info.results[0];
+    const cfg = row && notificationSettings(row);
+    let result = { error: "cancelled" };
+    if (row && cfg[row.channel + "_enabled"]) {
+      const sub = row.sub_id && { id: row.sub_id, endpoint: row.endpoint, p256dh: row.p256dh, auth: row.auth };
+      result = await sendNotification(db, cfg, serializePlan(row), appOrigin, { channel: row.channel, sub });
+    }
+    const delay = result.retry && RETRY_SECONDS[job.attempts];
+    const retryAt = delay ? Math.floor(Date.now() / 1000) + delay : null;
+    await db.prepare(
+      `UPDATE reminder_deliveries SET retry_at = ?, last_error = ? WHERE id = ? AND attempts = ?`
+    ).bind(retryAt, result.error || null, job.id, job.attempts + 1).run();
+  }
+}
+
 async function processDueCronReminders(env) {
   await ensureSchema(env.DB);
-  const nowTs = Math.floor(Date.now() / 1000);
+  const now = Math.floor(Date.now() / 1000);
   const { results } = await env.DB.prepare(
     `SELECT p.*, u.timezone, u.notify_config
-     FROM plans p
-     JOIN users u ON u.id = p.user_id
-     WHERE p.done = 0
-       AND p.next_remind_at IS NOT NULL
-       AND p.next_remind_at <= ?
-       AND (p.last_reminded_at IS NULL OR p.last_reminded_at < p.next_remind_at)`
-  ).bind(nowTs).all();
-
-  for (const row of results || []) {
-    const isFresh = (nowTs - row.next_remind_at) <= GRACE_WINDOW_SEC;
-    await env.DB.prepare("UPDATE plans SET last_reminded_at = ?, desktop_ack = ? WHERE id = ?")
-      .bind(nowTs, isFresh ? 0 : 1, row.id).run();
-
-    if (row.repeat) {
-      await maybeSpawnNextRepeat(env.DB, row, row.timezone || "Asia/Shanghai");
-    }
-    if (isFresh) {
-      const userRow = await env.DB.prepare("SELECT * FROM users WHERE id = ?").bind(row.user_id).first();
-      if (userRow) {
-        await dispatchNotifications(env.DB, userRow, serializePlan(row), env.APP_ORIGIN || "", "all");
-      }
-    }
-  }
+     FROM plans p INDEXED BY idx_plans_pending JOIN users u ON u.id = p.user_id
+     WHERE p.done = 0 AND p.next_remind_at IS NOT NULL AND p.next_remind_at <= ?
+       AND (p.last_reminded_at IS NULL OR p.last_reminded_at < p.next_remind_at)
+     ORDER BY p.next_remind_at DESC LIMIT 100`
+  ).bind(now).all();
+  for (const row of results) await queueReminder(env.DB, row, now);
+  await deliverQueued(env.DB, env.APP_ORIGIN || "", now);
 }
 
 // ==========================================================================
@@ -615,6 +884,7 @@ export default {
     }
 
     try {
+      if (!env.DB) return jsonRes({ detail: "缺少 D1 绑定 DB，请在 Worker 设置中选择原数据库" }, 503);
       await ensureSchema(env.DB);
       const db = env.DB;
 
@@ -645,22 +915,30 @@ export default {
         const dup = await db.prepare("SELECT id FROM users WHERE username = ?").bind(username).first();
         if (dup) return jsonRes({ detail: "该用户名已被占用" }, 400);
 
-        const isAdmin = cnt === 0 ? 1 : 0;
         const nowIso = new Date().toISOString();
         const disp = (body.display_name || body.username || username).trim();
         const pwdHash = await hashPassword(password);
         const icsTok = randomHex(16);
 
-        const ins = await db.prepare(
-          `INSERT INTO users (username, display_name, password_hash, is_admin, theme, timezone, ics_token, notify_config, created_at)
-           VALUES (?, ?, ?, ?, 'aurora', 'Asia/Shanghai', ?, '{"desktop_enabled":true,"sound_enabled":true}', ?)`
-        ).bind(username, disp, pwdHash, isAdmin, icsTok, nowIso).run();
-
-        if (isAdmin) {
-          await db.prepare("INSERT OR REPLACE INTO system_config(key, value) VALUES ('allow_registration', '0')").run();
-        }
-        const uid = ins.meta.last_row_id;
-        const userRow = await db.prepare("SELECT * FROM users WHERE id = ?").bind(uid).first();
+        // Re-check admission and derive admin status inside the write transaction.
+        // A concurrent request may already have created the very first account.
+        await db.batch([
+          db.prepare(
+            `INSERT INTO users (username, display_name, password_hash, is_admin, theme, timezone, ics_token, notify_config, created_at)
+             SELECT ?, ?, ?, NOT EXISTS(SELECT 1 FROM users), 'aurora', 'Asia/Shanghai', ?,
+                    '{"desktop_enabled":true,"sound_enabled":true}', ?
+             WHERE NOT EXISTS(SELECT 1 FROM users)
+                OR EXISTS(SELECT 1 FROM system_config WHERE key='allow_registration' AND value='1')
+             ON CONFLICT(username) DO NOTHING`
+          ).bind(username, disp, pwdHash, icsTok, nowIso),
+          db.prepare(
+            `UPDATE system_config SET value='0' WHERE key='allow_registration'
+             AND EXISTS(SELECT 1 FROM users WHERE ics_token=? AND is_admin=1)`
+          ).bind(icsTok)
+        ]);
+        const userRow = await db.prepare("SELECT * FROM users WHERE ics_token = ?").bind(icsTok).first();
+        if (!userRow) return jsonRes({ detail: "已关闭公开注册或用户名已被占用" }, 403);
+        const uid = userRow.id;
         const secret = await getConfig(db, "jwt_secret");
         return jsonRes({ token: await createJwt(uid, username, secret), user: serializeUser(userRow) });
       }
@@ -711,13 +989,52 @@ export default {
       const user = await requireUser(request, db);
 
       if (path === "/api/bootstrap" && method === "GET") {
-        const plans = await db.prepare("SELECT * FROM plans WHERE user_id = ? ORDER BY date ASC, time ASC").bind(user.id).all();
-        const notes = await db.prepare("SELECT * FROM notes WHERE user_id = ? ORDER BY created_at DESC").bind(user.id).all();
+        const from = url.searchParams.get("from"), to = url.searchParams.get("to");
+        const ranged = from !== null || to !== null;
+        if (ranged && requireDate(from) > requireDate(to)) invalid("日期范围无效");
+        const range = ranged ? { from, to } : undefined;
+        const { plans, notes } = await calendarRows(db, user.id, range);
         return jsonRes({
           user: serializeUser(user),
-          plans: (plans.results || []).map(serializePlan),
-          notes: (notes.results || []).map(serializeNote)
+          range,
+          plans: plans.map(serializePlan),
+          notes: notes.map(serializeNote)
         });
+      }
+
+      if (path === "/api/activity" && method === "GET") {
+        const year = url.searchParams.get("year");
+        if (!/^\d{4}$/.test(year) || year === "0000") invalid("年份无效");
+        const { results } = await db.prepare(
+          `SELECT date FROM plans WHERE user_id=?1 AND date BETWEEN ?2 AND ?3
+           UNION SELECT date FROM notes WHERE user_id=?1 AND date BETWEEN ?2 AND ?3
+           ORDER BY date`
+        ).bind(user.id, year + "-01-01", year + "-12-31").all();
+        return jsonRes({ dates: results.map(row => row.date) });
+      }
+
+      if (path === "/api/search" && method === "GET") {
+        const query = (url.searchParams.get("q") || "").trim();
+        const scope = url.searchParams.get("scope") || "all";
+        if (!["all", "plan", "todo", "note"].includes(scope)) invalid("搜索范围无效");
+        const sources = [];
+        if (scope !== "note") {
+          sources.push(
+            `SELECT date, title, time, done, 'plan' AS type FROM plans
+             WHERE user_id=?1 AND (?2='' OR instr(lower(title),lower(?2)) OR instr(lower(details),lower(?2)) OR instr(date,?2))`
+            + (scope === "todo" ? " AND done=0" : "")
+          );
+        }
+        if (scope === "note" || scope === "all") {
+          sources.push(
+            `SELECT date, substr(content,1,instr(content||char(10),char(10))-1) AS title,
+                    '' AS time, 0 AS done, 'note' AS type FROM notes
+             WHERE user_id=?1 AND (?2='' OR instr(lower(content),lower(?2)) OR instr(date,?2))`
+          );
+        }
+        const { results } = await db.prepare(sources.join(" UNION ALL ") + " ORDER BY date DESC LIMIT 30")
+          .bind(user.id, query).all();
+        return jsonRes({ results: results.map(row => ({ ...row, done: Boolean(row.done) })) });
       }
 
       if (path === "/api/auth/theme" && method === "PUT") {
@@ -731,32 +1048,48 @@ export default {
         const body = await request.json();
         const disp = (body.display_name || user.display_name).trim() || user.display_name;
         const tz = (body.timezone || user.timezone).trim() || "Asia/Shanghai";
+        if (!TIME_ZONES.has(tz)) invalid("无效时区");
+        const writes = [];
         if (body.new_password) {
           if (body.new_password.length < 6) return jsonRes({ detail: "新密码至少 6 位" }, 400);
-          await db.prepare("UPDATE users SET display_name = ?, timezone = ?, password_hash = ? WHERE id = ?")
-            .bind(disp, tz, await hashPassword(body.new_password), user.id).run();
+          writes.push(db.prepare("UPDATE users SET display_name = ?, timezone = ?, password_hash = ? WHERE id = ?")
+            .bind(disp, tz, await hashPassword(body.new_password), user.id));
         } else {
-          await db.prepare("UPDATE users SET display_name = ?, timezone = ? WHERE id = ?").bind(disp, tz, user.id).run();
+          writes.push(db.prepare("UPDATE users SET display_name = ?, timezone = ? WHERE id = ?").bind(disp, tz, user.id));
         }
-        if (tz !== user.timezone) {
-          const pending = await db.prepare("SELECT id, date, time, remind FROM plans WHERE user_id = ? AND done = 0").bind(user.id).all();
-          for (const p of pending.results || []) {
-            const nxt = computeRemindEpoch(p.date, p.time, p.remind, tz);
-            await db.prepare("UPDATE plans SET next_remind_at = ? WHERE id = ?").bind(nxt, p.id).run();
+        if (tz !== user.timezone || LEGACY_STANDARD_HOURS.has(user.timezone)) {
+          // Snoozed and already delivered reminders are absolute instants.
+          const pending = await db.prepare(
+            `SELECT id, date, time, remind, next_remind_at FROM plans WHERE user_id=? AND done=0
+             AND last_reminded_at IS NULL AND next_remind_at IS NOT NULL AND remind<>''`
+          ).bind(user.id).all();
+          const updates = rescheduledPlans(pending.results, user.timezone, tz);
+          for (const chunk of jsonChunks(updates)) {
+            // Materialize once so SQLite can look up each changed plan by its
+            // primary key instead of rescanning json_each for every plan.
+            writes.push(db.prepare(
+              `WITH changed AS MATERIALIZED (
+                 SELECT json_extract(value,'$[0]') AS id, json_extract(value,'$[1]') AS previous,
+                        json_extract(value,'$[2]') AS scheduled FROM json_each(?)
+               )
+               UPDATE plans SET next_remind_at=changed.scheduled FROM changed
+               WHERE plans.id=changed.id AND plans.user_id=? AND plans.done=0
+               AND plans.last_reminded_at IS NULL AND plans.next_remind_at=changed.previous`
+            ).bind(chunk, user.id));
           }
         }
+        await db.batch(writes);
         const updated = await db.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
         return jsonRes({ user: serializeUser(updated) });
       }
 
       // Plans CRUD
       if (path === "/api/plans" && method === "POST") {
-        const body = await request.json();
-        const title = (body.title || "").trim();
-        if (!title) return jsonRes({ detail: "计划内容不能为空" }, 400);
+        const body = planFields(await request.json());
+        const title = body.title.trim();
         const pid = `p_${Date.now()}_${randomHex(3)}`;
         const nowIso = new Date().toISOString();
-        const rem = body.remind === null || body.remind === undefined ? "" : String(body.remind).trim();
+        const rem = body.remind;
         const nxt = computeRemindEpoch(body.date, body.time || "", rem, user.timezone);
         await db.prepare(
           `INSERT INTO plans (id, user_id, date, time, title, details, cat, remind, repeat, done, next_remind_at, last_reminded_at, desktop_ack, created_at, updated_at)
@@ -772,20 +1105,25 @@ export default {
         const subAct = planActionMatch[2] || "";
 
         if (!subAct && method === "PUT") {
-          const body = await request.json();
-          const rem = body.remind === null || body.remind === undefined ? "" : String(body.remind).trim();
+          const body = planFields(await request.json());
+          const rem = body.remind;
           const nxt = computeRemindEpoch(body.date, body.time || "", rem, user.timezone);
-          await db.prepare(
-            `UPDATE plans SET date=?, time=?, title=?, details=?, cat=?, remind=?, repeat=?, next_remind_at=?, last_reminded_at=NULL, desktop_ack=1, updated_at=?
-             WHERE id=? AND user_id=?`
-          ).bind(body.date, body.time || "", (body.title || "").trim(), body.details || "", body.cat || "work", rem, body.repeat || "", nxt, new Date().toISOString(), pid, user.id).run();
+          const rescheduled = "(date<>?1 OR time<>?2 OR remind<>?6)";
+          const change = db.prepare(
+            `UPDATE plans SET date=?1, time=?2, title=?3, details=?4, cat=?5, remind=?6, repeat=?7,
+              next_remind_at=CASE WHEN ${rescheduled} THEN ?8 ELSE next_remind_at END,
+              last_reminded_at=CASE WHEN ${rescheduled} THEN NULL ELSE last_reminded_at END,
+              desktop_ack=CASE WHEN ${rescheduled} THEN 1 ELSE desktop_ack END, updated_at=?9
+             WHERE id=?10 AND user_id=?11`
+          ).bind(body.date, body.time || "", body.title.trim(), body.details || "", body.cat || "work", rem, body.repeat || "", nxt, new Date().toISOString(), pid, user.id);
+          await applyPlanChange(db, pid, user.id, change);
           const row = await db.prepare("SELECT * FROM plans WHERE id = ? AND user_id = ?").bind(pid, user.id).first();
           if (!row) return jsonRes({ detail: "计划不存在" }, 404);
           return jsonRes({ plan: serializePlan(row) });
         }
 
         if (!subAct && method === "DELETE") {
-          await db.prepare("DELETE FROM plans WHERE id = ? AND user_id = ?").bind(pid, user.id).run();
+          await applyPlanChange(db, pid, user.id, db.prepare("DELETE FROM plans WHERE id = ? AND user_id = ?").bind(pid, user.id));
           return jsonRes({ ok: true });
         }
 
@@ -793,9 +1131,11 @@ export default {
           const row = await db.prepare("SELECT * FROM plans WHERE id = ? AND user_id = ?").bind(pid, user.id).first();
           if (!row) return jsonRes({ detail: "计划不存在" }, 404);
           const newDone = row.done ? 0 : 1;
-          await db.prepare("UPDATE plans SET done = ?, desktop_ack = 1, updated_at = ? WHERE id = ?")
-            .bind(newDone, new Date().toISOString(), pid).run();
-          const updated = await db.prepare("SELECT * FROM plans WHERE id = ?").bind(pid).first();
+          const change = db.prepare("UPDATE plans SET done = ?, desktop_ack = 1, updated_at = ? WHERE id = ? AND user_id = ?")
+            .bind(newDone, new Date().toISOString(), pid, user.id);
+          await applyPlanChange(db, pid, user.id, change);
+          const updated = await db.prepare("SELECT * FROM plans WHERE id = ? AND user_id = ?").bind(pid, user.id).first();
+          if (!updated) return jsonRes({ detail: "计划不存在" }, 404);
           let spawned = null;
           if (newDone === 1 && updated.repeat) spawned = await maybeSpawnNextRepeat(db, updated, user.timezone);
           return jsonRes({ plan: serializePlan(updated), spawned_plan: spawned });
@@ -805,8 +1145,9 @@ export default {
           const body = await request.json();
           const mins = Math.max(1, Math.min(body.minutes || 10, 1440));
           const until = Math.floor(Date.now() / 1000) + mins * 60;
-          await db.prepare("UPDATE plans SET next_remind_at = ?, desktop_ack = 1 WHERE id = ? AND user_id = ?")
-            .bind(until, pid, user.id).run();
+          const change = db.prepare("UPDATE plans SET next_remind_at = ?, desktop_ack = 1 WHERE id = ? AND user_id = ?")
+            .bind(until, pid, user.id);
+          await applyPlanChange(db, pid, user.id, change);
           return jsonRes({ ok: true, next_remind_at: until });
         }
 
@@ -820,9 +1161,8 @@ export default {
 
       // Notes CRUD
       if (path === "/api/notes" && method === "POST") {
-        const body = await request.json();
-        const content = (body.content || "").trim();
-        if (!content) return jsonRes({ detail: "内容不能为空" }, 400);
+        const body = noteFields(await request.json());
+        const content = body.content.trim();
         const nid = `n_${Date.now()}_${randomHex(3)}`;
         const nowIso = new Date().toISOString();
         await db.prepare(
@@ -837,10 +1177,11 @@ export default {
       if (noteMatch) {
         const nid = decodeURIComponent(noteMatch[1]);
         if (method === "PUT") {
-          const body = await request.json();
+          const body = noteFields(await request.json());
           await db.prepare("UPDATE notes SET content = ?, date = ?, updated_at = ? WHERE id = ? AND user_id = ?")
             .bind((body.content || "").trim(), body.date, new Date().toISOString(), nid, user.id).run();
           const row = await db.prepare("SELECT * FROM notes WHERE id = ? AND user_id = ?").bind(nid, user.id).first();
+          if (!row) return jsonRes({ detail: "随手记不存在" }, 404);
           return jsonRes({ note: serializeNote(row) });
         }
         if (method === "DELETE") {
@@ -851,14 +1192,17 @@ export default {
 
       // Desktop Polling & Ack
       if (path === "/api/reminders/poll" && method === "GET") {
-        const { results } = await db.prepare("SELECT * FROM plans WHERE user_id = ? AND done = 0 AND desktop_ack = 0 ORDER BY next_remind_at ASC").bind(user.id).all();
+        const { results } = await db.prepare("SELECT * FROM plans WHERE user_id = ? AND done = 0 AND desktop_ack = 0 ORDER BY next_remind_at ASC LIMIT 100").bind(user.id).all();
         return jsonRes({ due: (results || []).map(serializePlan) });
       }
       if (path === "/api/reminders/ack" && method === "POST") {
         const body = await request.json();
-        for (const id of body.ids || []) {
-          await db.prepare("UPDATE plans SET desktop_ack = 1 WHERE id = ? AND user_id = ?").bind(id, user.id).run();
+        if (!Array.isArray(body.ids) || body.ids.some(id => typeof id !== "string")) {
+          return jsonRes({ detail: "提醒列表无效" }, 400);
         }
+        await db.prepare(`UPDATE plans SET desktop_ack = 1
+          WHERE user_id = ? AND desktop_ack = 0 AND id IN (SELECT value FROM json_each(?))`)
+          .bind(user.id, JSON.stringify(body.ids)).run();
         return jsonRes({ ok: true });
       }
 
@@ -872,7 +1216,7 @@ export default {
 
       if (path === "/api/settings/notifications/test" && method === "POST") {
         const body = await request.json();
-        const fresh = await db.prepare("SELECT * FROM users WHERE id = ?").bind(user.id).first();
+        const preview = body.notify_config === undefined ? user : { ...user, notify_config: JSON.stringify(body.notify_config) };
         const now = new Date(Date.now() + 8 * 3600 * 1000);
         const dStr = now.toISOString().slice(0, 10);
         const hm = now.toISOString().slice(11, 16);
@@ -883,7 +1227,7 @@ export default {
           title: "行历 Cloudflare 云端测试提醒（配置成功！）",
           details: "到点后 Cloudflare Cron 将 24 小时自动推送至您的手机。"
         };
-        const sent = await dispatchNotifications(db, fresh, sample, env.APP_ORIGIN || url.origin, body.channel || "all");
+        const sent = await dispatchNotifications(db, preview, sample, env.APP_ORIGIN || url.origin, body.channel || "all");
         if (!sent.length) return jsonRes({ detail: "未能发出推送，请检查对应渠道开关和 Key/地址是否正确" }, 400);
         return jsonRes({ ok: true, message: `测试推送已发出：${sent.join(", ")}` });
       }
@@ -906,41 +1250,23 @@ export default {
 
       // Backup Export & Import
       if (path === "/api/backup/export" && method === "GET") {
-        const plans = await db.prepare("SELECT * FROM plans WHERE user_id = ?").bind(user.id).all();
-        const notes = await db.prepare("SELECT * FROM notes WHERE user_id = ?").bind(user.id).all();
+        const { plans, notes } = await calendarRows(db, user.id);
         return jsonRes({
-          version: "chrono-1.0",
+          version: "chrono-1.1",
           exported_at: new Date().toISOString(),
-          plans: (plans.results || []).map(serializePlan),
-          notes: (notes.results || []).map(serializeNote)
+          timezone: user.timezone,
+          plans: plans.map(p => ({
+            ...serializePlan(p), last_reminded_at: p.last_reminded_at, desktop_ack: p.desktop_ack,
+            created_at: p.created_at, updated_at: p.updated_at
+          })),
+          notes: notes.map(n => ({
+            ...serializeNote(n), created_at: n.created_at, updated_at: n.updated_at
+          }))
         });
       }
 
       if (path === "/api/backup/import" && method === "POST") {
-        const payload = await request.json();
-        const nowIso = new Date().toISOString();
-        let pCnt = 0, nCnt = 0;
-        for (const p of payload.plans || []) {
-          if (!p.date || !p.title) continue;
-          const pid = p.id || `p_${Date.now()}_${randomHex(3)}`;
-          const rem = p.remind === null || p.remind === undefined ? "" : String(p.remind);
-          const nxt = computeRemindEpoch(p.date, p.time || "", rem, user.timezone);
-          await db.prepare(
-            `INSERT OR REPLACE INTO plans (id, user_id, date, time, title, details, cat, remind, repeat, done, next_remind_at, last_reminded_at, desktop_ack, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`
-          ).bind(pid, user.id, p.date, p.time || "", p.title, p.details || "", p.cat || "work", rem, p.repeat || "", p.done ? 1 : 0, nxt, nowIso, nowIso).run();
-          pCnt++;
-        }
-        for (const n of payload.notes || []) {
-          if (!n.date || !n.content) continue;
-          const nid = n.id || `n_${Date.now()}_${randomHex(3)}`;
-          await db.prepare(
-            `INSERT OR REPLACE INTO notes (id, user_id, date, time_label, content, pinned, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-          ).bind(nid, user.id, n.date, n.time_label || n.time || "", n.content, n.pinned ? 1 : 0, nowIso, nowIso).run();
-          nCnt++;
-        }
-        return jsonRes({ ok: true, imported_plans: pCnt, imported_notes: nCnt });
+        return jsonRes(await restoreBackup(db, user, await request.json()));
       }
 
       // Admin Routes
@@ -974,6 +1300,7 @@ export default {
           const targetId = parseInt(delUserMatch[1], 10);
           if (targetId === user.id) return jsonRes({ detail: "不能删除当前管理员自身" }, 400);
           await db.batch([
+            db.prepare("DELETE FROM reminder_deliveries WHERE user_id = ?").bind(targetId),
             db.prepare("DELETE FROM plans WHERE user_id = ?").bind(targetId),
             db.prepare("DELETE FROM notes WHERE user_id = ?").bind(targetId),
             db.prepare("DELETE FROM push_subscriptions WHERE user_id = ?").bind(targetId),
