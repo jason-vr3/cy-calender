@@ -49,6 +49,31 @@ class CalendarTests(unittest.TestCase):
     def register(self, name="admin"):
         self.token = self.api("auth/register", {"username": name, "password": "test12345"})["token"]
 
+    def test_ics_subscription(self):
+        self.register()
+        token = self.api("bootstrap")["user"]["ics_token"]
+        title = "测试📆" * 18
+        self.api("plans", {"date": "2030-05-01", "time": "09:00", "title": title, "details": "a,b;c\\d\nEND:VEVENT"})
+        self.api("plans", {"date": "2030-05-01", "time": "", "title": "全天"})
+        for method in ("HEAD", "GET"):
+            with closing(HTTPConnection(*self.address, timeout=10)) as conn:
+                conn.request(method, f"/api/ics/{token}.ics")
+                res = conn.getresponse()
+                self.assertEqual(res.status, 200)
+                self.assertEqual(res.headers.get_content_type(), "text/calendar")
+                body = res.read()
+                if method == "HEAD":
+                    self.assertEqual(body, b"")
+                    continue
+                self.assertTrue(all(len(line) <= 75 for line in body.split(b"\r\n")))
+                raw = body.decode().replace("\r\n ", "")
+                self.assertEqual(raw.count("DTSTAMP:"), 2)
+                self.assertIn("DTSTART:20300501T010000Z", raw)
+                self.assertIn("DTSTART;VALUE=DATE:20300501", raw)
+                self.assertIn("SUMMARY:" + title, raw)
+                self.assertIn(r"DESCRIPTION:a\,b\;c\\d\nEND:VEVENT", raw)
+                self.assertTrue(raw.endswith("END:VCALENDAR\r\n"))
+
     def test_export_holidays_and_badge(self):
         self.register()
         date = "2026-10-01"

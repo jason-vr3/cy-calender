@@ -1390,10 +1390,16 @@ function localBannerPreview() {
   showIslandNotification({ id: null, date: selDate, time: "16:30", title: "桌面提醒弹窗与音效预览" });
 }
 
-function copyIcsUrl() {
-  const v = document.getElementById("icsUrlBox").value;
-  navigator.clipboard?.writeText(v);
-  showToast("已复制 .ics 日历订阅地址");
+async function copyIcsUrl() {
+  const input = document.getElementById("icsUrlBox");
+  try {
+    await navigator.clipboard.writeText(input.value);
+    showToast("已复制 .ics 日历订阅地址");
+  } catch {
+    input.focus();
+    input.select();
+    showToast("自动复制失败，请长按地址并选择全部复制");
+  }
 }
 
 function urlBase64ToUint8Array(base64String) {

@@ -183,6 +183,19 @@ async function run() {
     await page.click(".check-orb");
     await page.waitForSelector(".plan-glass-row.done");
     console.log("PASS month-end, CRUD, literal text, same-month reuse and week view");
+    await page.evaluate(()=>openNotifySettings());
+    const feedUrl = await page.inputValue("#icsUrlBox");
+    assert.equal((await page.request.head(feedUrl)).status(),200);
+    const subscription = await page.request.get(feedUrl);
+    assert.match(subscription.headers()["content-type"], /^text\/calendar/);
+    assert.ok((await subscription.text()).includes("SUMMARY:[已完成] "+text));
+    await page.evaluate(async()=>{
+      Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async()=>{throw Error("denied")}}});
+      try { await copyIcsUrl(); } finally { delete navigator.clipboard; }
+    });
+    assert.match(await page.textContent("#toastPill"),/自动复制失败/);
+    await page.click("#settingsModal .nav-circle");
+    console.log("PASS calendar subscription URL, HEAD, completed events and copy failure");
     const notes = Array.from({length:1500},(_,i)=>({date:"2019-02-03",content:"archive "+i}));
     notes[0].content="remote marker";
     await request("backup/import",{notes});

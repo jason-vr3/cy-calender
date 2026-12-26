@@ -884,6 +884,46 @@ async function requireUser(request, db) {
   return user;
 }
 
+// RFC 5545: fold by UTF-8 octets, never split a Unicode code point.
+function icsLine(line) {
+  if (line.length <= 25 || enc.encode(line).length <= 75) return line;
+  let out = "", size = 0;
+  for (const char of line) {
+    const cp = char.codePointAt(0);
+    const n = cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+    if (size + n > 75) { out += "\r\n "; size = 1; }
+    out += char;
+    size += n;
+  }
+  return out;
+}
+
+function icsText(value) {
+  return String(value).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
+    .replace(/[\\;,]/g, "\\$&").replace(/\r\n?|\n/g, "\\n");
+}
+
+function calendarFeed(user, plans) {
+  const stamp = ms => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+  const lines = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Chrono Glass Calendar//CN",
+    "CALSCALE:GREGORIAN", "X-WR-CALNAME:行历 - " + icsText(user.display_name)
+  ];
+  for (const p of plans) {
+    const updated = Date.parse(p.updated_at);
+    lines.push("BEGIN:VEVENT", "UID:" + icsText(p.id) + "@chrono.app",
+      "DTSTAMP:" + stamp(Number.isFinite(updated) ? updated : Date.now()));
+    // Plans only specify a start. Omitting DTEND also gives date-only events one day.
+    const epoch = p.time ? computeRemindEpoch(p.date, p.time.slice(0,5), "0", user.timezone) : null;
+    lines.push(epoch === null ? "DTSTART;VALUE=DATE:" + p.date.replace(/-/g, "") : "DTSTART:" + stamp(epoch * 1000));
+    lines.push("SUMMARY:" + (p.done ? "[已完成] " : "") + icsText(p.title));
+    if (p.details) lines.push("DESCRIPTION:" + icsText(p.details));
+    lines.push("END:VEVENT");
+  }
+  lines.push("END:VCALENDAR", "");
+  return lines.map(icsLine).join("\r\n");
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") return jsonRes({ ok: true });
@@ -971,32 +1011,13 @@ export default {
 
       // Public .ics Feed
       const icsMatch = path.match(/^\/api\/ics\/([a-f0-9]+)\.ics$/i);
-      if (icsMatch && method === "GET") {
+      if (icsMatch && (method === "GET" || method === "HEAD")) {
         const user = await db.prepare("SELECT * FROM users WHERE ics_token = ?").bind(icsMatch[1]).first();
         if (!user) return new Response("Not Found", { status: 404 });
+        const headers = { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, no-store" };
+        if (method === "HEAD") return new Response(null, { headers });
         const { results } = await db.prepare("SELECT * FROM plans WHERE user_id = ?").bind(user.id).all();
-        const lines = [
-          "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Chrono Glass Calendar//CN",
-          "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
-          `X-WR-CALNAME:行历 - ${user.display_name}`,
-          `X-WR-TIMEZONE:${user.timezone || "Asia/Shanghai"}`
-        ];
-        for (const p of results || []) {
-          const dc = p.date.replace(/-/g, "");
-          lines.push("BEGIN:VEVENT", `UID:${p.id}@chrono.app`);
-          if (p.time && p.time.includes(":")) {
-            const tc = p.time.replace(":", "").slice(0, 4) + "00";
-            lines.push(`DTSTART;TZID=${user.timezone || "Asia/Shanghai"}:${dc}T${tc}`);
-            lines.push(`DTEND;TZID=${user.timezone || "Asia/Shanghai"}:${dc}T${tc}`);
-          } else {
-            lines.push(`DTSTART;VALUE=DATE:${dc}`);
-          }
-          lines.push(`SUMMARY:${(p.done ? "[已完成] " : "") + p.title.replace(/\n/g, " ")}`);
-          if (p.details) lines.push(`DESCRIPTION:${p.details.replace(/\n/g, "\\n")}`);
-          lines.push("END:VEVENT");
-        }
-        lines.push("END:VCALENDAR");
-        return new Response(lines.join("\r\n"), { headers: { "Content-Type": "text/calendar; charset=utf-8" } });
+        return new Response(calendarFeed(user, results), { headers });
       }
 
       // Authenticated Routes Below

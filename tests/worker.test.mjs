@@ -5,6 +5,36 @@ import { createApp } from "./worker-helpers.mjs";
 
 const sample = { date: "2030-05-01", title: "季度复盘", time: "09:00", remind: "15" };
 
+test("iCalendar subscription supports unauthenticated HEAD, UTC times, civil dates and folded UTF-8", async () => {
+  const {api,worker,env} = await createApp();
+  const {user} = await api("bootstrap");
+  const feed = (method, token=user.ics_token) =>
+    worker.fetch(new Request("https://calendar.invalid/api/ics/"+token+".ics",{method}),env);
+  const title = "测试📆".repeat(18);
+  const {plan} = await api("plans",{...sample,title,details:"a,b;c\\d\nEND:VEVENT"});
+  await api("plans",{...sample,time:"",title:"全天"});
+  await api("notes",{date:sample.date,content:"private note"});
+  for(const method of ["GET","HEAD"]) {
+    assert.equal((await feed(method,"deadbeef")).status,404);
+    const res = await feed(method);
+    assert.equal(res.status,200);
+    assert.match(res.headers.get("content-type"),/^text\/calendar/);
+    assert.match(res.headers.get("cache-control"),/no-store/);
+    const body=await res.text();
+    if(method==="HEAD") { assert.equal(body,""); continue; }
+    assert.ok(body.endsWith("END:VCALENDAR\r\n"));
+    assert.ok(body.split("\r\n").every(s=>Buffer.byteLength(s)<=75));
+    const raw=body.replace(/\r\n /g,"");
+    assert.equal(raw.match(/DTSTAMP:\d{8}T\d{6}Z/g).length,2);
+    assert.ok(raw.includes("UID:"+plan.id+"@chrono.app"));
+    assert.ok(raw.includes("SUMMARY:"+title));
+    assert.ok(raw.includes("DESCRIPTION:a\\,b\\;c\\\\d\\nEND:VEVENT"));
+    assert.ok(raw.includes("DTSTART:20300501T010000Z"));
+    assert.ok(raw.includes("DTSTART;VALUE=DATE:20300501"));
+    assert.doesNotMatch(raw,/DTEND:|private note/);
+  }
+});
+
 test("calendar exports, badge counts and regional settings stay scoped to their owner", async () => {
   const {api} = await createApp();
   const {plan} = await api("plans", sample);

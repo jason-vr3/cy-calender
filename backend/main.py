@@ -46,6 +46,52 @@ MIME_OVERRIDES = {
 }
 
 
+def ics_text(value):
+    value = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", value)
+    return re.sub(r"\r\n?|\n", r"\\n", re.sub(r"([\\;,])", r"\\\1", value))
+
+
+def ics_line(line):
+    parts = []
+    size = 0
+    for char in line:
+        width = len(char.encode("utf-8"))
+        if size + width > 75:
+            parts.append("\r\n ")
+            size = 1
+        parts.append(char)
+        size += width
+    return "".join(parts)
+
+
+def calendar_feed(user, plans):
+    utc = datetime.timezone.utc
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Chrono Glass Calendar//CN",
+        "CALSCALE:GREGORIAN", "X-WR-CALNAME:行历 - " + ics_text(user["display_name"]),
+    ]
+    for plan in plans:
+        try:
+            updated = datetime.datetime.fromisoformat(plan["updated_at"])
+            if updated.tzinfo is None:
+                updated = updated.replace(tzinfo=utc)
+        except ValueError:
+            updated = datetime.datetime.now(utc)
+        lines.extend(["BEGIN:VEVENT", "UID:" + ics_text(plan["id"]) + "@chrono.local",
+                      "DTSTAMP:" + updated.astimezone(utc).strftime("%Y%m%dT%H%M%SZ")])
+        epoch = compute_remind_epoch(plan["date"], plan["time"], "0", user["timezone"]) if plan["time"] else None
+        if epoch is None:
+            lines.append("DTSTART;VALUE=DATE:" + plan["date"].replace("-", ""))
+        else:
+            lines.append("DTSTART:" + datetime.datetime.fromtimestamp(epoch, utc).strftime("%Y%m%dT%H%M%SZ"))
+        lines.append("SUMMARY:" + ("[已完成] " if plan["done"] else "") + ics_text(plan["title"]))
+        if plan["details"]:
+            lines.append("DESCRIPTION:" + ics_text(plan["details"]))
+        lines.append("END:VEVENT")
+    lines.extend(["END:VCALENDAR", ""])
+    return "\r\n".join(map(ics_line, lines)).encode("utf-8")
+
+
 class ChronoRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -61,9 +107,10 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "private, no-store" if self.path.startswith("/api/ics/") else "no-cache")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _send_json(self, data: dict, status: int = 200) -> None:
         raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -100,6 +147,12 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         self._dispatch("GET")
+
+    def do_HEAD(self) -> None:
+        if self.path.startswith("/api/ics/"):
+            self._dispatch("GET")
+        else:
+            self.send_error(405)
 
     def do_POST(self) -> None:
         self._dispatch("POST")
@@ -228,33 +281,7 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
 
-            lines = [
-                "BEGIN:VCALENDAR",
-                "VERSION:2.0",
-                "PRODID:-//Chrono Glass Calendar//CN",
-                "CALSCALE:GREGORIAN",
-                "METHOD:PUBLISH",
-                f"X-WR-CALNAME:行历 - {u['display_name']}",
-                f"X-WR-TIMEZONE:{u['timezone'] or 'Asia/Shanghai'}",
-            ]
-            for p in plans:
-                dc = p["date"].replace("-", "")
-                lines.extend(["BEGIN:VEVENT", f"UID:{p['id']}@chrono.local"])
-                if p["time"] and ":" in p["time"]:
-                    tc = p["time"].replace(":", "")[:4] + "00"
-                    lines.append(f"DTSTART;TZID={u['timezone'] or 'Asia/Shanghai'}:{dc}T{tc}")
-                    lines.append(f"DTEND;TZID={u['timezone'] or 'Asia/Shanghai'}:{dc}T{tc}")
-                else:
-                    lines.append(f"DTSTART;VALUE=DATE:{dc}")
-                prefix = "[已完成] " if p["done"] else ""
-                summary_txt = (prefix + p["title"]).replace("\n", " ")
-                lines.append("SUMMARY:" + summary_txt)
-                if p["details"]:
-                    desc_txt = p["details"].replace("\n", "\\n")
-                    lines.append("DESCRIPTION:" + desc_txt)
-                lines.append("END:VEVENT")
-            lines.append("END:VCALENDAR")
-            self._send_bytes(200, "text/calendar; charset=utf-8", "\r\n".join(lines).encode("utf-8"))
+            self._send_bytes(200, "text/calendar; charset=utf-8", calendar_feed(u, plans))
             return
 
         # Authenticated Endpoints Below
