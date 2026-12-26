@@ -1416,9 +1416,26 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
   html, body { height: auto; min-height: 100dvh; overflow-y: auto; }
   .app-shell { height: auto; min-height: 100dvh; }
   .topbar { height: auto; border-radius: 20px; padding: 10px 12px; flex-wrap: wrap; }
-  .workspace { grid-template-columns: 1fr; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
   .day-tile { min-height: 78px; }
-  .side-glass-card { max-height: 390px; }
+  /* The desktop height ratio can leave less than one line for a short note. */
+  .side-stack .side-glass-card { flex: none; }
+  .side-stack .sc-list { flex: none; max-height: 250px; }
+  .side-stack .sc-list > * { flex-shrink: 0; }
+  .nr-content, .pr-title { min-width: 0; overflow-wrap: anywhere; }
+  .side-stack .show-all .sc-list, .day-agenda.show-all .agenda-list {
+    max-height: none;
+  }
+  .side-stack .list-toggle {
+    flex: none;
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 650;
+    padding: 7px 6px;
+    cursor: pointer;
+  }
 }
 
 @media (max-width: 768px) {
@@ -1532,11 +1549,15 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
 .agenda-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
   gap: 5px;
   max-height: 38vh;
   overflow-y: auto;
 }
 .agenda-list :is(.t-chip, .t-note) {
+  min-width: 0;
+  overflow: visible;
+  text-overflow: clip;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 13px;

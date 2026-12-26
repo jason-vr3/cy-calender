@@ -603,6 +603,38 @@ function dayStream(plans, notes, compact) {
   ].join("");
 }
 
+// Mobile lists keep a compact height until the reader asks for the full text.
+const sideCards = document.querySelectorAll(".side-stack .side-glass-card");
+const stackedCards = window.matchMedia("(max-width: 1040px)");
+function updateListToggle(card) {
+  if (!card) return;
+  const button = card.querySelector(".list-toggle");
+  if (!button) return;
+  const list = card.querySelector(".sc-list, .agenda-list");
+  const expanded = card.classList.contains("show-all");
+  button.hidden = !stackedCards.matches || (!expanded && list.scrollHeight <= list.clientHeight + 1);
+  button.textContent = expanded ? "折叠" : "展开全部";
+  button.setAttribute("aria-expanded", String(expanded));
+}
+function toggleList(card) {
+  card.classList.toggle("show-all");
+  card.querySelector(".sc-list, .agenda-list").scrollTop = 0;
+  updateListToggle(card);
+  card.scrollIntoView({ block: "start" });
+}
+for (const card of sideCards) {
+  card.querySelector(".list-toggle")?.addEventListener("click", () => toggleList(card));
+}
+let listFrame;
+function scheduleListCheck() {
+  cancelAnimationFrame(listFrame);
+  listFrame = requestAnimationFrame(() => {
+    sideCards.forEach(updateListToggle);
+    updateListToggle(matrix.querySelector(".day-agenda"));
+  });
+}
+window.addEventListener("resize", scheduleListCheck);
+
 // Insert one full-width row after Sunday so the seven weekday columns stay aligned.
 function expandDay(date) {
   const entries = byDate.get(date);
@@ -613,14 +645,17 @@ function expandDay(date) {
   panel.innerHTML = `
     <header><strong>${esc(document.getElementById("activeDateLabel").textContent)}</strong>
       <button type="button">收起</button></header>
-    <div class="agenda-list">
+    <div class="agenda-list" id="dayEntries">
       ${entries.plans.map(p => planChip(p)).join("")}
       ${entries.notes.map(n => `<div class="t-note">${esc(n.content)}</div>`).join("")}
-    </div>`;
+    </div>
+    <button type="button" class="list-toggle" aria-controls="dayEntries" hidden>展开全部</button>`;
   panel.querySelector("button").onclick = () => panel.remove();
+  panel.querySelector(".list-toggle").onclick = () => toggleList(panel);
   let last = tile;
   while (last.nextElementSibling && !last.matches(":nth-child(7n)")) last = last.nextElementSibling;
   last.after(panel);
+  updateListToggle(panel);
   panel.scrollIntoView({ block: "nearest" });
 }
 
@@ -738,6 +773,12 @@ document.getElementById("notesContainer").addEventListener("focusout", ev => {
 
 function renderSideCards() {
   if (coversMonth(loadedRange)) lastLoadedDate = selDate;
+  for (const card of sideCards) {
+    if (card.dataset.listDate === selDate) continue;
+    card.classList.remove("show-all");
+    card.querySelector(".sc-list").scrollTop = 0;
+    card.dataset.listDate = selDate;
+  }
   const d = parseD(selDate);
   const lun = lunarOf(d, selDate);
   document.getElementById("activeDateLabel").textContent = `${d.getMonth()+1}月${d.getDate()}日 ${WK[d.getDay()]} · ${lun.full}`;
@@ -795,6 +836,7 @@ function renderSideCards() {
         <div class="nr-content" contenteditable="true" data-id="${esc(n.id)}">${esc(n.content)}</div>
       </div>
     `).join("");
+  if (stackedCards.matches) scheduleListCheck();
 }
 
 // ==========================================================================

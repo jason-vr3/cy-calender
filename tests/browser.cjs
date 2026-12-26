@@ -116,10 +116,34 @@ async function run() {
       await page.click(".day-tile.selected");
       assert.ok((await page.textContent(".day-agenda .t-chip")).endsWith(text));
       assert.equal(await page.textContent(".day-agenda .t-note"),noteText);
+      assert.ok(await page.locator("#notesContainer").evaluate(el => el.scrollHeight <= el.clientHeight + 1),
+        "short note fits without scrolling at "+width+"px");
       assert.equal(await page.locator(".day-agenda").evaluate(el => el.previousElementSibling.dataset.date),"2027-02-28");
-      await page.click(".day-agenda button");
+      await page.click(".day-agenda header button");
       assert.equal(await page.locator(".day-agenda").count(), 0);
     }
+    await page.click('[data-date="2027-02-27"]');
+    const longNote = "手机随手记\n".repeat(40) + "A".repeat(300) + "末行";
+    await page.fill("#quickNoteInput",longNote);
+    await page.click(".notes-box .ic-btn");
+    await page.waitForSelector(".notes-box .list-toggle:visible");
+    for (let i=1; i<=6; i++) {
+      await page.fill("#quickPlanInput","计划 "+i+" 会议准备和项目进展核对");
+      await page.click(".plans-box .ic-btn");
+      await page.waitForFunction(n => document.querySelectorAll(".plan-glass-row").length === n, i);
+    }
+    await page.click(".day-tile.selected");
+    for (const [card, list] of [[".day-agenda",".agenda-list"],[".notes-box","#notesContainer"],[".plans-box","#plansContainer"]]) {
+      await page.click(card+" .list-toggle");
+      assert.equal(await page.locator(list).evaluate(el =>
+        el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1 &&
+        el.lastElementChild.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 1), true);
+      assert.ok((await page.textContent(list)).includes(card === ".plans-box" ? "计划 6" : longNote));
+    }
+    await page.click('[data-date="2027-02-28"]');
+    await page.waitForFunction(() => [...document.querySelectorAll(".side-stack .list-toggle")].every(b => b.hidden));
+    await page.click(".day-agenda header button");
+    console.log("PASS full mobile notes and plans, expanding long lists and resetting on date change");
     await page.setViewportSize({width:1440,height:900});
     await page.waitForSelector(".compact-month",{state:"detached"});
     assert.equal(await page.locator(".day-tile.selected .t-note").count(), 1);
@@ -137,7 +161,7 @@ async function run() {
     const notes = Array.from({length:1500},(_,i)=>({date:"2019-02-03",content:"archive "+i}));
     notes[0].content="remote marker";
     await request("backup/import",{notes});
-    assert.equal((await request("bootstrap?from=2027-01-01&to=2027-03-01")).notes.length,1);
+    assert.equal((await request("bootstrap?from=2027-01-01&to=2027-03-01")).notes.length,2);
     await page.fill("#searchInput","remote marker");
     await page.click(".s-item");
     await page.waitForFunction(()=>selDate==="2019-02-03" && store.notes.length===1500);
@@ -145,7 +169,7 @@ async function run() {
     await page.waitForSelector(".ym-day-btn.has-dot");
     await page.keyboard.press("Escape");
     await page.evaluate(()=>{jumpDate("2027-02-28");jumpDate("2018-05-06");jumpDate("2027-02-28");});
-    await page.waitForFunction(()=>!regionRequest && store.notes.length===1);
+    await page.waitForFunction(()=>!regionRequest && store.notes.length===2);
     assert.equal(await page.textContent(".pr-title"),text);
     console.log("PASS 1500-row local D1 import, cross-year search, mini-calendar and rapid navigation");
     await page.evaluate(async()=>{
