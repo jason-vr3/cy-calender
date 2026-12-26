@@ -87,6 +87,29 @@ async function run() {
     await page.fill("#quickNoteInput","记录 <test>");
     await page.press("#quickNoteInput","Enter");
     await page.waitForSelector(".nr-content");
+    for (const width of [320, 390, 430]) {
+      await page.setViewportSize({width,height:844});
+      await page.waitForSelector(".compact-month");
+      const fits = await page.locator(".tile-lunar, .tile-num-wrap, .tile-stream time").evaluateAll(labels =>
+        labels.every(el => {
+          const tile = el.closest(".day-tile").getBoundingClientRect();
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.left >= tile.left && r.right <= tile.right &&
+            el.clientWidth >= el.scrollWidth && r.bottom <= tile.bottom;
+        }));
+      assert.ok(fits,"lunar dates, holidays and plan times at "+width+"px");
+      assert.equal(await page.textContent(".selected .tile-more"),"+1");
+      await page.click(".day-tile.selected");
+      assert.ok((await page.textContent(".day-agenda .t-chip")).endsWith(text));
+      assert.equal(await page.textContent(".day-agenda .t-note"),"记录 <test>");
+      assert.equal(await page.locator(".day-agenda").evaluate(el => el.previousElementSibling.dataset.date),"2027-02-28");
+      await page.click(".day-agenda button");
+      assert.equal(await page.locator(".day-agenda").count(), 0);
+    }
+    await page.setViewportSize({width:1440,height:900});
+    await page.waitForSelector(".compact-month",{state:"detached"});
+    assert.equal(await page.locator(".day-tile.selected .t-note").count(), 1);
+    console.log("PASS narrow month labels, daily previews, expanded entries and desktop layout");
     const tile = await page.$(".day-tile.selected");
     await page.click('[data-date="2027-02-27"]');
     assert.equal(await tile.evaluate(el=>el.isConnected),true);

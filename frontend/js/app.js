@@ -562,6 +562,7 @@ function renderYmPopover() {
 // ==========================================================================
 function selectDate(str) {
   if (!str) return;
+  matrix.querySelector(".day-agenda")?.remove();
   const d = parseD(str);
   const sameGrid = viewMode === "week" || (curY === d.getFullYear() && curM === d.getMonth());
   selDate = str;
@@ -575,9 +576,64 @@ function selectDate(str) {
 }
 
 const matrix = document.getElementById("matrixGrid");
+const narrowCalendar = window.matchMedia("(max-width: 700px)");
+narrowCalendar.addEventListener("change", () => {
+  if (currentUser && viewMode === "month") renderMatrix();
+});
+
+function planChip(p, preview = false) {
+  const title = esc(p.title);
+  const label = p.time ? esc(p.time) + " " + title : title;
+  const clock = preview && p.time ? `<time>${esc(p.time)}</time>` : "";
+  const content = preview ? `${clock}<span>${title}</span>` : label;
+  return `<div class="t-chip cat-${esc(p.cat || 'work')} ${p.done ? 'done' : ''}" title="${label}">${content}</div>`;
+}
+
+function dayStream(plans, notes, compact) {
+  if (compact) {
+    const count = plans.length + notes.length;
+    if (!count) return "";
+    const first = plans.length ? planChip(plans[0], true) :
+      `<div class="t-note"><span>${esc(notes[0].content.trim())}</span></div>`;
+    return first + (count > 1 ? `<span class="tile-more">+${count - 1}</span>` : "");
+  }
+  return [
+    ...plans.map(p => planChip(p)),
+    ...notes.map(n => `<div class="t-note" title="${esc(n.content)}">${esc(n.content.split('\n')[0])}</div>`)
+  ].join("");
+}
+
+// Insert one full-width row after Sunday so the seven weekday columns stay aligned.
+function expandDay(date) {
+  const entries = byDate.get(date);
+  const tile = matrix.querySelector(".selected");
+  if (!entries || tile?.dataset.date !== date) return;
+  const panel = document.createElement("section");
+  panel.className = "day-agenda";
+  panel.innerHTML = `
+    <header><strong>${esc(document.getElementById("activeDateLabel").textContent)}</strong>
+      <button type="button">收起</button></header>
+    <div class="agenda-list">
+      ${entries.plans.map(p => planChip(p)).join("")}
+      ${entries.notes.map(n => `<div class="t-note">${esc(n.content)}</div>`).join("")}
+    </div>`;
+  panel.querySelector("button").onclick = () => panel.remove();
+  let last = tile;
+  while (last.nextElementSibling && !last.matches(":nth-child(7n)")) last = last.nextElementSibling;
+  last.after(panel);
+  panel.scrollIntoView({ block: "nearest" });
+}
+
 let pressTimer;
 function cancelPress() { clearTimeout(pressTimer); }
-matrix.addEventListener("click", ev => selectDate(ev.target.closest(".day-tile")?.dataset.date));
+matrix.addEventListener("click", ev => {
+  const tile = ev.target.closest(".day-tile");
+  if (!tile) return;
+  const date = tile.dataset.date;
+  const collapse = date === selDate && matrix.querySelector(".day-agenda");
+  selectDate(date);
+  if (!collapse && narrowCalendar.matches && viewMode === "month") expandDay(date);
+});
 matrix.addEventListener("contextmenu", ev => {
   const date = ev.target.closest(".day-tile")?.dataset.date;
   if (!date) return;
@@ -599,6 +655,8 @@ for (const event of ["touchmove", "touchend", "touchcancel"]) {
 function renderMatrix() {
   cancelPress();
   const grid = document.getElementById("matrixGrid");
+  const compact = narrowCalendar.matches && viewMode === "month";
+  document.getElementById("calendarStage").classList.toggle("compact-month", compact);
   grid.innerHTML = "";
   let cells = [];
 
@@ -643,10 +701,7 @@ function renderMatrix() {
                   lun.badge === "work" ? `<span class="hol-badge hol-work">班</span>` :
                   (c.str === TODAY ? `<span class="today-micro">今日</span>` : "");
 
-    const stream = [
-      ...plans.map(p => `<div class="t-chip cat-${esc(p.cat || 'work')} ${p.done ? 'done' : ''}" title="${esc((p.time ? p.time + ' ' : '') + p.title)}">${p.time ? esc(p.time) + ' ' : ''}${esc(p.title)}</div>`),
-      ...notes.map(n => `<div class="t-note" title="${esc(n.content)}">${esc(n.content.split('\n')[0])}</div>`)
-    ].join("");
+    const stream = dayStream(plans, notes, compact);
 
     tile.innerHTML = `
       <div class="tile-head">
@@ -1561,8 +1616,10 @@ function renderAll() {
     const requestedDate = selDate;
     loadCalendar().then(user => {
       if (user) {
+        const expanded = matrix.querySelector(".day-agenda") && requestedDate === selDate;
         renderMatrix();
         renderSideCards();
+        if (expanded) expandDay(selDate);
       }
     }).catch(err => {
       if (err.name === "AbortError" || !currentUser) return;
