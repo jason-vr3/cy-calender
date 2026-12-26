@@ -1415,6 +1415,11 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
   .side-glass-card { max-height: 390px; }
 }
 
+/* Keep notes first in the phone layout, including landscape. */
+@media (max-width: 768px), (max-width: 1040px) and (max-height: 500px) and (pointer: coarse) {
+  .side-stack .notes-box { order: -1; }
+}
+
 @media (max-width: 768px) {
   /* Prevent iOS Safari auto-zoom on input focus */
   .search-field, .ic-input, .f-ctrl { font-size: 16px; }
