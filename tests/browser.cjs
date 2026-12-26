@@ -71,7 +71,9 @@ async function run() {
       }
     }
     await page.setViewportSize({width:1440,height:900});
-    assert.ok(await above(".plans-box", ".notes-box"), "plans first on desktop");
+    assert.ok(await above(".notes-box", ".plans-box"), "notes first in desktop sidebar");
+    assert.ok(await page.evaluate(() => document.querySelector(".calendar-stage").getBoundingClientRect().right <=
+      document.querySelector(".notes-box").getBoundingClientRect().left));
     console.log("PASS mobile toolbar, month/week switching and responsive card order");
     await page.evaluate(async()=>{await navigator.serviceWorker.ready});
     await page.waitForFunction(async()=>!(await caches.keys()).includes("chrono-glass-v3"));
@@ -91,8 +93,14 @@ async function run() {
     await page.click('#quickModal .btn-save');
     await page.waitForSelector("#quickModal",{state:"hidden"});
     await page.fill("#quickNoteInput","记录 <test>");
+    await page.press("#quickNoteInput","Shift+Enter");
+    await page.locator("#quickNoteInput").pressSequentially("line 2");
+    const noteText = "记录 <test>\nline 2";
+    assert.equal(await page.inputValue("#quickNoteInput"), noteText);
     await page.press("#quickNoteInput","Enter");
     await page.waitForSelector(".nr-content");
+    assert.equal(await page.textContent(".nr-content"), noteText);
+    assert.equal((await request("bootstrap")).notes[0].content, noteText);
     for (const width of [320, 390, 430]) {
       await page.setViewportSize({width,height:844});
       await page.waitForSelector(".compact-month");
@@ -107,7 +115,7 @@ async function run() {
       assert.equal(await page.textContent(".selected .tile-more"),"+1");
       await page.click(".day-tile.selected");
       assert.ok((await page.textContent(".day-agenda .t-chip")).endsWith(text));
-      assert.equal(await page.textContent(".day-agenda .t-note"),"记录 <test>");
+      assert.equal(await page.textContent(".day-agenda .t-note"),noteText);
       assert.equal(await page.locator(".day-agenda").evaluate(el => el.previousElementSibling.dataset.date),"2027-02-28");
       await page.click(".day-agenda button");
       assert.equal(await page.locator(".day-agenda").count(), 0);

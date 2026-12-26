@@ -192,7 +192,27 @@
       </section>
 
       <aside class="side-stack">
-        <!-- Card 1: 工作计划 -->
+        <!-- 随手记 -->
+        <section class="side-glass-card notes-box liquid-tray">
+          <div class="sc-header">
+            <div class="sc-title-group">
+              <span class="sc-title">随手记</span>
+            </div>
+            <span class="badge-count" id="notesTotal">0</span>
+          </div>
+
+          <div class="inline-composer" style="padding:6px 9px;">
+            <div class="ic-top">
+              <textarea id="quickNoteInput" class="ic-input" rows="2" aria-label="随手记内容"
+                        placeholder="输入纪要或备忘…" title="电脑按回车保存，Shift + 回车换行"></textarea>
+              <button class="ic-btn" onclick="addQuickNote()">记录</button>
+            </div>
+          </div>
+
+          <div id="notesContainer" class="sc-list"></div>
+        </section>
+
+        <!-- 工作计划 -->
         <section class="side-glass-card plans-box liquid-tray">
           <div class="sc-header">
             <div class="sc-title-group">
@@ -241,25 +261,6 @@
           <div id="plansContainer" class="sc-list"></div>
         </section>
 
-        <!-- Card 2: 随手记 -->
-        <section class="side-glass-card notes-box liquid-tray">
-          <div class="sc-header">
-            <div class="sc-title-group">
-              <span class="sc-title">随手记</span>
-            </div>
-            <span class="badge-count" id="notesTotal">0</span>
-          </div>
-
-          <div class="inline-composer" style="padding:6px 9px;">
-            <div class="ic-top">
-              <input id="quickNoteInput" type="text" class="ic-input" placeholder="输入纪要或备忘，回车保存..."
-                     onkeydown="if(event.key==='Enter') addQuickNote()" />
-              <button class="ic-btn" onclick="addQuickNote()">记录</button>
-            </div>
-          </div>
-
-          <div id="notesContainer" class="sc-list"></div>
-        </section>
       </aside>
     </main>
   </div>

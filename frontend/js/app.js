@@ -830,6 +830,14 @@ async function addQuickPlan() {
   }
 }
 
+document.getElementById("quickNoteInput").addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  // Touch keyboards need Return for line breaks because they lack Shift+Enter.
+  if (window.matchMedia("(pointer: coarse)").matches && !event.ctrlKey && !event.metaKey) return;
+  event.preventDefault();
+  addQuickNote();
+});
+
 async function addQuickNote() {
   const inp = document.getElementById("quickNoteInput");
   const content = inp.value.trim();

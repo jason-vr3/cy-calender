@@ -948,6 +948,12 @@ svg.ico {
   min-width: 0;
 }
 .ic-input::placeholder { color: var(--text-3); }
+textarea.ic-input {
+  line-height: 1.5;
+  height: 3em;
+  resize: none;
+  overflow-y: auto;
+}
 .ic-btn {
   border: none;
   background: var(--accent-solid);
@@ -1413,11 +1419,6 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
   .workspace { grid-template-columns: 1fr; }
   .day-tile { min-height: 78px; }
   .side-glass-card { max-height: 390px; }
-}
-
-/* Keep notes first in the phone layout, including landscape. */
-@media (max-width: 768px), (max-width: 1040px) and (max-height: 500px) and (pointer: coarse) {
-  .side-stack .notes-box { order: -1; }
 }
 
 @media (max-width: 768px) {
