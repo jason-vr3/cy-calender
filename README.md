@@ -7,20 +7,26 @@
 - **提醒**　支持 Web Push、Bark、邮件等渠道，也可在 iPhone 日历中只读订阅工作计划。
 - **数据**　多账号独立管理。点头像可导出 Excel 报表，备份、恢复或迁移请用 JSON。
 
-## 选择安装方式
+## 选择版本并下载
 
-只需选一种。不同部署使用独立数据库。
+三个版本共用同一套界面，按运行环境选择一个即可。版本号区分部署方式，无需依次升级。
 
-| 使用场景 | 安装方式 |
-| --- | --- |
-| 希望电脑关机后仍可访问和推送 | [Cloudflare Workers + D1](#cloudflare) |
-| 在 Windows 电脑本地使用 | [Windows](#windows) |
-| 已有 NAS 或服务器 | [Docker](#docker) 或 [Linux](#linux) |
+| 版本 | 适合谁 | 下载 | 安装说明 |
+| --- | --- | --- | --- |
+| [v1.0 · Windows 单机版](https://github.com/jason-vr3/cy-calender/releases/tag/v1.0) | 在一台电脑上使用，数据保存在本机，需要 Python 3.11+ | [Windows ZIP](https://github.com/jason-vr3/cy-calender/releases/download/v1.0/Chrono-Windows-v1.0.zip) | [Windows](#windows) |
+| [v2.0 · NAS / 服务器版](https://github.com/jason-vr3/cy-calender/releases/tag/v2.0) | 有常开服务器，想让多台设备共用自有数据库 | [服务器 ZIP](https://github.com/jason-vr3/cy-calender/releases/download/v2.0/Chrono-Server-v2.0.zip) | [Docker](#docker) / [Linux](#linux) |
+| [v3.0 · Cloudflare 云端版](https://github.com/jason-vr3/cy-calender/releases/tag/v3.0) | 无需自备服务器，使用 Workers、D1 和定时触发器 | [Cloudflare ZIP](https://github.com/jason-vr3/cy-calender/releases/download/v3.0/Chrono-Cloudflare-v3.0.zip) | [Cloudflare](#cloudflare) |
+
+**版本计划**　v1.0 和 v2.0 保留本次定稿，后续新功能以 `main` 上的 v3.x 为主。三个发布包使用同一份前端。不同部署的数据独立，迁移时先从旧版导出 JSON，再到新版导入，通知渠道和设备订阅需重新设置。
+
+在 [Releases](https://github.com/jason-vr3/cy-calender/releases) 中请选择以 `Chrono-` 开头的附件。GitHub 自动生成的 **Source code** 包含全部平台的源码。
 
 > 首次注册的账号会成为管理员，随后自动关闭公开注册。新部署请先完成注册，再分享网址。
 
 <a id="cloudflare"></a>
 ## Cloudflare Workers + D1
+
+希望跟随更新，可按下方步骤连接自己的 GitHub 仓库。要固定使用 v3.0，可解压 Cloudflare ZIP，在包含 `wrangler.toml` 的目录使用 Node.js 24 依次执行 `npm install`、`npx wrangler login`、`npx wrangler deploy`，然后从第 4 步开始核对。已有部署请先看「已有部署升级」。
 
 ### 首次部署
 
@@ -65,14 +71,15 @@
 ## Windows
 
 1. 安装 Python 3.11 或更高版本，勾选添加到 PATH。在命令提示符执行 `python --version` 确认安装成功。
-2. 点击 GitHub 的 **Code → Download ZIP**，解压到有写入权限的固定目录。
+2. 将 `Chrono-Windows-v1.0.zip` 完整解压到有写入权限的固定目录。
 3. 双击 `1-启动桌面日历(Windows独立窗口).bat`，注册并登录。也可以打开 [本机网页](http://127.0.0.1:8765)。
 4. 如需后台运行，使用目录中以 `2-` 开头的脚本。需要开机自启时，运行以 `3-` 开头的脚本，按提示输入 `Y`。本地提醒需要电脑保持运行。
+5. 默认仅本机可访问，数据保存在 `data/chrono.db`。如需恢复局域网访问，可在启动前设置环境变量 `CHRONO_HOST=0.0.0.0`，只向可信网络开放端口。
 
 <a id="docker"></a>
 ## Docker
 
-1. 安装 Docker 和 Compose，下载并解压本仓库。
+1. 安装 Docker 和 Compose，解压 `Chrono-Server-v2.0.zip`。
 2. 在包含 `docker-compose.yml` 的目录执行以下命令。
 
    ```sh
@@ -85,11 +92,11 @@
 <a id="linux"></a>
 ## Linux
 
-1. 安装 Python 3.11 或更高版本，下载并解压本仓库。
+1. 安装 Python 3.11 或更高版本，解压 `Chrono-Server-v2.0.zip`。
 2. 在项目根目录执行 `bash deploy/start_vps.sh`，保持终端运行。
 3. 访问 `http://服务器地址:8765`。长期运行可参考 [systemd 服务](deploy/chrono.service) 和 [Nginx 反向代理](deploy/nginx.conf.example)，按实际安装目录修改配置。
 
-本地和服务器版本默认监听 8765 端口，请限制可访问范围。公网访问建议配置 HTTPS。Python 版使用 Web Push 还需安装 `pywebpush`，详见[运维说明](docs/operations.md)。
+服务器版默认监听 8765 端口，请限制可访问范围。公网访问建议配置 HTTPS。Python 版使用 Web Push 还需安装 `pywebpush`，详见[运维说明](docs/operations.md)。
 
 ## iPhone 使用
 

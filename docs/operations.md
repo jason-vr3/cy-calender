@@ -104,6 +104,18 @@ SELECT id, date, time, title, done, datetime(next_remind_at, 'unixepoch', '+8 ho
 
 ---
 
+## 从标签重新打包
+
+三个标签指向同一份定稿源码，发布附件按平台筛选。使用 Git 和 Python 3.11+，在该版本的完整仓库根目录运行以下命令。生成的 ZIP 和 SHA-256 校验文件位于 `dist/`。命令只读取指定标签中的文件，运行时数据库、日志和本机登录信息不会打包。
+
+```sh
+python tools/package_releases.py v1.0 --only v1.0
+python tools/package_releases.py v2.0 --only v2.0
+python tools/package_releases.py v3.0 --only v3.0
+```
+
+Windows 可用 `Get-FileHash .\Chrono-Windows-v1.0.zip` 与同名 `.sha256` 文件对照。Linux 可在附件所在目录执行 `sha256sum -c Chrono-Server-v2.0.zip.sha256`。
+
 ## 本地回归测试
 
 在仓库根目录使用 Node.js 24 和 Python 3.11+。测试生成临时数据库，外部推送使用模拟响应。

@@ -1,6 +1,6 @@
 {
   "name": "chrono-glass-calendar",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "description": "行历 Chrono — Cloudflare Workers + D1 + Cron Triggers Edition",

@@ -11,6 +11,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 PORT = int(os.environ.get("CHRONO_PORT", "8765"))
+HOST = os.environ.get("CHRONO_HOST", "127.0.0.1")
 LOCAL_URL = f"http://127.0.0.1:{PORT}"
 
 
@@ -61,6 +62,7 @@ def start_background_server() -> None:
     subprocess.Popen(
         [sys.executable, "-m", "backend.main"],
         cwd=str(BASE_DIR),
+        env={**os.environ, "CHRONO_HOST": HOST},
         stdout=log_file,
         stderr=log_file,
         creationflags=creation_flags,
@@ -93,9 +95,9 @@ def main() -> None:
     args = parser.parse_args()
 
     start_background_server()
-    lan_ip = get_lan_ip()
     print(f"[行历 Chrono] 后台自动提醒服务已运行：{LOCAL_URL}")
-    print(f"[手机局域网访问] 同一 Wi-Fi 下 iPhone Safari 可打开：http://{lan_ip}:{PORT}")
+    if HOST == "0.0.0.0":
+        print(f"[手机局域网访问] 同一 Wi-Fi 下 iPhone Safari 可打开：http://{get_lan_ip()}:{PORT}")
 
     if args.open_window and not args.daemon_only:
         open_desktop_app_window()
