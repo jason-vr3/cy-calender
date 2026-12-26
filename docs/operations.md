@@ -1,0 +1,100 @@
+# 行历部署与运维补充
+
+[返回安装说明](../README.md)
+
+## Python 服务启用 Web Push
+
+在运行服务的 Python 环境执行 `python -m pip install pywebpush`，然后重启服务。Linux 上可使用虚拟环境中的 Python。Docker 部署需在自己的 Dockerfile 中加入 `RUN python -m pip install pywebpush` 并重新构建镜像。手机从 HTTPS 地址订阅。Cloudflare Worker 自带 Web Push 支持。
+
+## iPhone 日历订阅排查
+
+在 iPhone 的 Safari 无痕标签页打开自己的订阅地址，检查是否返回日历内容或下载提示。若出现 Cloudflare Access 登录页面，系统日历无法代为完成网页登录。请先核对访问策略，保留对个人信息的保护。不要把含令牌的链接放入截图或日志示例。
+
+## 从 Windows 部署到 Cloudflare
+安装 Node.js 24 和 Python 3.11+，在项目目录执行 `npm install`，然后双击 `4-一键部署到Cloudflare向导.bat`。部署前请确认 Worker 名称和原有绑定，不要将本地生成的数据库 ID 提交到公开仓库。
+
+---
+
+## Cloudflare D1 运维
+
+以下操作在 Cloudflare 控制台中 `DB` 实际绑定的 D1 数据库的 **控制台（Console）** 中执行。
+
+### 1. 查看账号列表 / 检查用户数据
+```sql
+SELECT id, username, display_name, is_admin, timezone, created_at FROM users;
+```
+
+### 2. 忘记密码：重置指定账号密码
+云端版与本地版采用相同的加密格式 `pbkdf2_sha256$100000$<salt>$<hash>`。
+1. 在本地项目根目录执行以下命令，按提示输入至少 6 位的新密码。输入时屏幕不会显示密码。
+   ```powershell
+   python -c "from getpass import getpass; from backend.auth import hash_password; print(hash_password(getpass()))"
+   ```
+2. 在 D1 控制台执行（替换为生成的字符串和你的用户名）：
+   ```sql
+   UPDATE users SET password_hash = 'pbkdf2_sha256$100000$...' WHERE username = '你的用户名';
+   ```
+
+### 3. 临时重新开启 / 关闭公开注册
+```sql
+-- 开启公开注册
+UPDATE system_config SET value = '1' WHERE key = 'allow_registration';
+
+-- 关闭公开注册（推荐平时保持关闭）
+UPDATE system_config SET value = '0' WHERE key = 'allow_registration';
+```
+
+### 4. 让所有已登录设备的 Token 立即失效（强制重新登录）
+```sql
+DELETE FROM system_config WHERE key = 'jwt_secret';
+```
+*(下次访问 API 时系统会自动生成全新随机密钥，所有旧登录凭证立即作废。)*
+
+### 5. 重置数据库（按需选择对应程度）
+
+> **⚠️ 危险操作提醒**：执行删除前，建议先在日历页面右上角头像 → **「导出 JSON 备份」** 保存数据副本。
+
+- **仅清空所有日历计划与随手记（保留账号和推送配置）**：
+  ```sql
+  DELETE FROM reminder_deliveries; DELETE FROM plans; DELETE FROM notes;
+  ```
+- **仅删除管理员/用户账号并重新初始化（清空账号与业务数据）**：
+  ```sql
+  DELETE FROM reminder_deliveries; DELETE FROM plans; DELETE FROM notes; DELETE FROM push_subscriptions; DELETE FROM users; DELETE FROM system_config WHERE key LIKE 'holidays:%'; UPDATE system_config SET value = '1' WHERE key = 'allow_registration';
+  ```
+  执行后重新打开网页，即可重新创建首个管理员账号。
+- **彻底清库重建表结构（恢复出厂状态）**：
+  ```sql
+DROP TABLE IF EXISTS reminder_deliveries; DROP TABLE IF EXISTS push_subscriptions; DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS plans; DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS system_config;
+  ```
+  彻底清库会丢失所有账号和记录。需要重新建表时请执行 [schema.sql](../cloudflare/schema.sql) 并重新部署 Worker。
+
+### 6. 查看即将触发的提醒任务
+```sql
+SELECT id, date, time, title, done, datetime(next_remind_at, 'unixepoch', '+8 hours') AS remind_time_bj FROM plans WHERE done = 0 AND next_remind_at IS NOT NULL ORDER BY next_remind_at ASC LIMIT 20;
+```
+
+### 7. 数据库表结构速查
+| 表名 | 用途 |
+| :--- | :--- |
+| `system_config` | 全局配置（`jwt_secret`、`allow_registration`、`vapid_jwk`） |
+| `users` | 多用户账号、加密密码、主题偏好、时区、`.ics` 令牌及通知渠道 JSON |
+| `plans` | 工作计划、分类、重复规则、`next_remind_at` 提醒时间戳、完成状态 |
+| `notes` | 每日随手记便签内容 |
+| `push_subscriptions` | iOS / 桌面浏览器原生 Web Push 设备订阅记录 |
+| `reminder_deliveries` | Cloudflare 各渠道与设备的临时投递状态及下一次重试时间 |
+
+---
+
+## 本地回归测试
+
+在仓库根目录使用 Node.js 24 和 Python 3.11+。测试生成临时数据库，外部推送使用模拟响应。
+
+```sh
+npm install
+npm test
+python -m unittest discover -s tests
+npx wrangler deploy --dry-run
+```
+
+可选浏览器联调需本机安装 Chrome 和 Playwright（`npm install --no-save playwright`）。执行 `node tests/browser.cjs`，通过本地 Miniflare 启动 Worker 和 D1，在独立的无界面 Chrome 中检查升级和主要操作。
