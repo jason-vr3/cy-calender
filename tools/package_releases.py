@@ -38,7 +38,16 @@ def readme(source, tag, title):
 
 def package(tree, tag, output):
     platform, title, paths = TARGETS[tag]
-    name = f"Chrono-{platform}-{tag}"
+    # Old tags retain their original root-level entry points and file names.
+    revised = bool(subprocess.check_output(["git", "ls-tree", tree, "deploy/Dockerfile"], cwd=ROOT))
+    if revised:
+        paths = {
+            "v1.0": ("backend/", "tests/test_backend.py", "windows/*.bat", "windows/*.vbs", "windows/*.py",
+                     ":(exclude)windows/portable/"),
+            "v2.0": ("backend/", "tests/test_backend.py", "deploy/"),
+            "v3.0": ("cloudflare/", "wrangler.toml", "package.json", ".node-version", "tests/*.mjs", "tests/browser.cjs"),
+        }[tag]
+    name = f"Chrono-{platform}-{tag}" + ("-r2" if revised else "")
     archive = subprocess.check_output(
         ["git", "-c", "core.autocrlf=false", "archive", "--format=tar", tree, "--", "README.md", *COMMON, *paths], cwd=ROOT)
     target = output / (name + ".zip")

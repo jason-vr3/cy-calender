@@ -1068,6 +1068,7 @@ export default {
         }
         return jsonRes({
           user: profile,
+          edition: profile && url.searchParams.has("preferences") ? "Cloudflare 云端版 v3.0" : undefined,
           range,
           plans: plans.map(serializePlan),
           notes: notes.map(serializeNote)

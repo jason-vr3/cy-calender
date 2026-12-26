@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-VBS_SOURCE = BASE_DIR / "2-后台静默运行(关窗口也自动推手机).vbs"
+VBS_SOURCE = BASE_DIR / "windows" / "2-后台静默运行(关窗口也自动推手机).vbs"
 
 
 def get_startup_vbs_path() -> Path:

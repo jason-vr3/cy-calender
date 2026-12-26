@@ -1,4 +1,4 @@
-const CACHE_NAME = "chrono-glass-v5";
+const CACHE_NAME = "chrono-glass-v6";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -7,7 +7,8 @@ const STATIC_ASSETS = [
   "/js/holidays.js",
   "/js/calendar-tools.js",
   "/manifest.json",
-  "/icons/icon.svg"
+  "/favicon.ico",
+  "/icons/chrono-192.png"
 ];
 
 self.addEventListener("install", (event) => {
@@ -72,8 +73,8 @@ self.addEventListener("push", (event) => {
     applyPushBadge(payload.badge).catch(() => {}),
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: "/icons/icon.svg",
-      badge: "/icons/icon.svg",
+      icon: "/icons/chrono-192.png",
+      badge: "/icons/chrono-192.png",
       tag: payload.id || "chrono-reminder",
       renotify: true,
       data: { url: targetUrl }

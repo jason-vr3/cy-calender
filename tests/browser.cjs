@@ -46,6 +46,12 @@ async function run() {
     const index = await page.goto(url+"/?date=2027-01-31");
     assert.equal(index.status(),200,(await page.textContent("body")).slice(0,300));
     const appleIcon = page.locator('link[rel="apple-touch-icon"]');
+    const favicon = await page.request.get(url+"/favicon.ico");
+    assert.equal(favicon.status(),200);
+    const ico = await favicon.body();
+    assert.equal(ico.subarray(0,6).toString("hex"),"000001000300");
+    assert.deepEqual([ico[6],ico[22],ico[38]],[16,32,48]);
+    assert.equal(await page.locator('link[rel="icon"][href="/favicon.ico"]').count(),1);
     assert.equal(await appleIcon.getAttribute("sizes"), "180x180");
     const manifest = await (await page.request.get(url+"/manifest.json")).json();
     const icons = [await appleIcon.getAttribute("href")];
@@ -259,7 +265,7 @@ async function run() {
       const name=(await caches.keys()).find(k=>k.startsWith("chrono-glass-"));
       const keys=await (await caches.open(name)).keys();
       return [!!navigator.serviceWorker.controller,keys.length,keys.some(k=>k.url.includes("?"))];
-    }),[true,8,false]);
+    }),[true,9,false]);
     const download = async (selector,name) => {
       const pending = page.waitForEvent("download");
       await page.click(selector);
@@ -271,6 +277,8 @@ async function run() {
     assert.equal(await page.evaluate(()=>performance.getEntriesByType("resource").some(r=>r.name.endsWith("xlsx.js"))),false);
     await request("notes",{date:"2027-02-28",content:"=1+1"});
     await page.click("#userAvatarBtn");
+    assert.equal(await page.textContent("#editionName"),"Cloudflare 云端版 v3.0");
+    assert.equal(await page.textContent(".edition-info a"),"作者 jason-vr3");
     await page.click("#btnExcel");
     await page.click('#excelPeriods [data-period="all"]');
     await download("#excelSave","calendar");

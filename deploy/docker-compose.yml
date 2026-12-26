@@ -1,6 +1,8 @@
 services:
   chrono-calendar:
-    build: .
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
     container_name: chrono-calendar
     restart: unless-stopped
     ports:
@@ -9,4 +11,4 @@ services:
       - TZ=Asia/Shanghai
       - CHRONO_DATA_DIR=/app/data
     volumes:
-      - ./data:/app/data
+      - ../data:/app/data

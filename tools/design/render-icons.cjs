@@ -11,7 +11,7 @@ async function render(size, file, source = svg) {
     .resize(size, size)
     .removeAlpha()
     .png({ compressionLevel: 9 })
-    .toFile(path.join(__dirname, "../frontend", file));
+    .toFile(path.join(__dirname, "../../frontend", file));
 }
 
 (async () => {

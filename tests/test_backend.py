@@ -49,6 +49,13 @@ class CalendarTests(unittest.TestCase):
     def register(self, name="admin"):
         self.token = self.api("auth/register", {"username": name, "password": "test12345"})["token"]
 
+    def test_edition(self):
+        self.register()
+        for code, label in [("windows", "Windows 单机版 v1.0"), ("server", "NAS / 服务器版 v2.0")]:
+            with patch.dict("os.environ", CHRONO_EDITION=code):
+                self.assertEqual(self.api("bootstrap?preferences=1")["edition"], label)
+                self.assertNotIn("edition", self.api("calendar/export?lists=both"))
+
     def test_ics_subscription(self):
         self.register()
         token = self.api("bootstrap")["user"]["ics_token"]

@@ -29,7 +29,23 @@ curl -I https://cal.example.com/
 应用打开或回到前台时会刷新角标。应用挂起期间，收到行历的 Web Push 也能更新角标。没有推送时，跨天或在另一台设备修改后可能要重新打开行历才会更新。[WebKit 角标说明](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/#badging-api)
 
 ## 从 Windows 部署到 Cloudflare
-安装 Node.js 24 和 Python 3.11+，在项目目录执行 `npm install`，然后双击 `4-一键部署到Cloudflare向导.bat`。部署前请确认 Worker 名称和原有绑定，不要将本地生成的数据库 ID 提交到公开仓库。
+安装 Node.js 24 和 Python 3.11+，在项目目录执行 `npm install`，然后双击 `cloudflare` 目录中的 `4-一键部署到Cloudflare向导.bat`。首发包中该脚本位于根目录。部署前确认 Worker 名称和原有绑定，不要将本地生成的数据库 ID 提交到公开仓库。
+
+## 构建 Windows x64 便携包
+
+使用包含 `windows/portable` 的修订版完整源码。在 Windows x64 安装 Git、Python 3.11+、Node.js 24，并确认系统有 .NET Framework 4.8 编译器。以下命令在项目根目录执行，面向构建者。普通用户直接下载便携 ZIP。
+
+```powershell
+npm install --no-save --package-lock=false sharp
+python windows/portable/build.py
+```
+
+脚本使用当前 Git 提交中的前后端文件和本地的启动器源码，下载并校验 [Python 3.14.11 Windows x64 嵌入包](https://www.python.org/downloads/release/python-31411/)，也可将已下载的官方 ZIP 路径作为第一个参数传入。产物在 `dist/`。EXE 图标由 iOS 主屏幕 PNG 转换而来，托盘复用 EXE 图标。更新图标时依次运行以下命令并提交结果，再重新打包。
+
+```sh
+node tools/design/render-icons.cjs
+node tools/design/icon.cjs frontend/apple-touch-icon.png frontend/favicon.ico --web
+```
 
 ---
 
@@ -105,6 +121,8 @@ SELECT id, date, time, title, done, datetime(next_remind_at, 'unixepoch', '+8 ho
 ---
 
 ## 从标签重新打包
+
+三个原始标签保留首发源码。要生成本次修订包，请在对应修订提交执行 `python tools/package_releases.py HEAD`。
 
 三个标签指向同一份定稿源码，发布附件按平台筛选。使用 Git 和 Python 3.11+，在该版本的完整仓库根目录运行以下命令。生成的 ZIP 和 SHA-256 校验文件位于 `dist/`。命令只读取指定标签中的文件，运行时数据库、日志和本机登录信息不会打包。
 

@@ -1260,6 +1260,12 @@ textarea.f-ctrl { min-height: 82px; resize: vertical; line-height: 1.5; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 .lm-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; flex-wrap: wrap; }
+.edition-info {
+  display: flex; flex: 1 1 160px; flex-wrap: wrap; align-items: center;
+  gap: 3px 12px; font-size: 12px; line-height: 1.5;
+}
+.edition-info a { color: var(--accent); text-decoration: none; }
+.edition-info a:hover { text-decoration: underline; }
 .btn-cancel {
   border: 1px solid var(--tile-border);
   background: #ffffff;

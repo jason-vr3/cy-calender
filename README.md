@@ -13,13 +13,13 @@
 
 | 版本 | 适合谁 | 下载 | 安装说明 |
 | --- | --- | --- | --- |
-| [v1.0 · Windows 单机版](https://github.com/jason-vr3/cy-calender/releases/tag/v1.0) | 在一台电脑上使用，数据保存在本机，需要 Python 3.11+ | [Windows ZIP](https://github.com/jason-vr3/cy-calender/releases/download/v1.0/Chrono-Windows-v1.0.zip) | [Windows](#windows) |
-| [v2.0 · NAS / 服务器版](https://github.com/jason-vr3/cy-calender/releases/tag/v2.0) | 有常开服务器，想让多台设备共用自有数据库 | [服务器 ZIP](https://github.com/jason-vr3/cy-calender/releases/download/v2.0/Chrono-Server-v2.0.zip) | [Docker](#docker) / [Linux](#linux) |
-| [v3.0 · Cloudflare 云端版](https://github.com/jason-vr3/cy-calender/releases/tag/v3.0) | 无需自备服务器，使用 Workers、D1 和定时触发器 | [Cloudflare ZIP](https://github.com/jason-vr3/cy-calender/releases/download/v3.0/Chrono-Cloudflare-v3.0.zip) | [Cloudflare](#cloudflare) |
+| [v1.0 · Windows 单机版](https://github.com/jason-vr3/cy-calender/releases/tag/v1.0) | 本机保存，解压双击运行，无需安装 Python | [Windows x64 便携包](https://github.com/jason-vr3/cy-calender/releases/download/v1.0/Chrono-Windows-v1.0-x64-Portable.zip) | [Windows](#windows) |
+| [v2.0 · NAS / 服务器版](https://github.com/jason-vr3/cy-calender/releases/tag/v2.0) | 有常开服务器，想让多台设备共用自有数据库 | [服务器 ZIP](https://github.com/jason-vr3/cy-calender/releases/download/v2.0/Chrono-Server-v2.0-r2.zip) | [Docker](#docker) / [Linux](#linux) |
+| [v3.0 · Cloudflare 云端版](https://github.com/jason-vr3/cy-calender/releases/tag/v3.0) | 无需自备服务器，使用 Workers、D1 和定时触发器 | [Cloudflare ZIP](https://github.com/jason-vr3/cy-calender/releases/download/v3.0/Chrono-Cloudflare-v3.0-r2.zip) | [Cloudflare](#cloudflare) |
 
 **版本计划**　v1.0 和 v2.0 保留本次定稿，后续新功能以 `main` 上的 v3.x 为主。三个发布包使用同一份前端。不同部署的数据独立，迁移时先从旧版导出 JSON，再到新版导入，通知渠道和设备订阅需重新设置。
 
-在 [Releases](https://github.com/jason-vr3/cy-calender/releases) 中请选择以 `Chrono-` 开头的附件。GitHub 自动生成的 **Source code** 包含全部平台的源码。
+点右上角头像，在账号空间底部可查看平台、版本和作者。[Releases](https://github.com/jason-vr3/cy-calender/releases) 保留首发附件，推荐下载上表中的便携包或修订包（`r2`）。GitHub 自动生成的 **Source code** 对应首发标签。
 
 > 首次注册的账号会成为管理员，随后自动关闭公开注册。新部署请先完成注册，再分享网址。
 
@@ -70,21 +70,21 @@
 <a id="windows"></a>
 ## Windows
 
-1. 安装 Python 3.11 或更高版本，勾选添加到 PATH。在命令提示符执行 `python --version` 确认安装成功。
-2. 将 `Chrono-Windows-v1.0.zip` 完整解压到有写入权限的固定目录。
-3. 双击 `1-启动桌面日历(Windows独立窗口).bat`，注册并登录。也可以打开 [本机网页](http://127.0.0.1:8765)。
-4. 如需后台运行，使用目录中以 `2-` 开头的脚本。需要开机自启时，运行以 `3-` 开头的脚本，按提示输入 `Y`。本地提醒需要电脑保持运行。
-5. 默认仅本机可访问，数据保存在 `data/chrono.db`。如需恢复局域网访问，可在启动前设置环境变量 `CHRONO_HOST=0.0.0.0`，只向可信网络开放端口。
+1. Windows 10/11 x64 用户将便携包完整解压到可写目录，保留 `app` 文件夹。程序使用系统 .NET Framework 4.8，内含 Python 运行时。
+2. 双击 **Chrono.exe** 注册并登录，也可打开 [本机网页](http://127.0.0.1:8765)。关闭窗口后仍保留后台提醒。双击托盘图标重新打开，右键可退出。
+3. 数据位于程序旁的 `data/chrono.db`。升级前导出 JSON 并退出旧服务，备份整个 `data` 目录。程序未签名，可用同名 `.sha256` 校验下载文件。
+
+**Python 脚本版**　[下载脚本包](https://github.com/jason-vr3/cy-calender/releases/download/v1.0/Chrono-Windows-v1.0-r2.zip)。安装 Python 3.11+ 并添加到 PATH，解压后运行 `windows` 目录的 1 号脚本。2 号脚本用于静默运行，3 号管理开机自启。默认仅本机可访问。
 
 <a id="docker"></a>
 ## Docker
 
-1. 安装 Docker 和 Compose，解压 `Chrono-Server-v2.0.zip`。
-2. 在包含 `docker-compose.yml` 的目录执行以下命令。
+1. 安装 Docker 和 Compose，解压 `Chrono-Server-v2.0-r2.zip`。
+2. 在解压后的项目根目录执行以下命令。首发包的 Compose 文件仍在根目录，使用首发包时省略 `-f deploy/docker-compose.yml`。
 
    ```sh
-   docker compose up -d --build
-   docker compose ps
+   docker compose -f deploy/docker-compose.yml up -d --build
+   docker compose -f deploy/docker-compose.yml ps
    ```
 
 3. 确认容器运行后访问 `http://服务器地址:8765`。数据保存在宿主机的 `./data/chrono.db`，升级时保留 `data` 目录。
@@ -92,7 +92,7 @@
 <a id="linux"></a>
 ## Linux
 
-1. 安装 Python 3.11 或更高版本，解压 `Chrono-Server-v2.0.zip`。
+1. 安装 Python 3.11 或更高版本，解压服务器版 ZIP。
 2. 在项目根目录执行 `bash deploy/start_vps.sh`，保持终端运行。
 3. 访问 `http://服务器地址:8765`。长期运行可参考 [systemd 服务](deploy/chrono.service) 和 [Nginx 反向代理](deploy/nginx.conf.example)，按实际安装目录修改配置。
 
@@ -104,3 +104,7 @@
 - **后台推送**　如需在收到提醒时更新角标，在「提醒设置」开启 Web Push，点「订阅当前设备」并保存配置。订阅系统日历与授予行历通知权限是两项独立操作。
 - **系统日历订阅**　进入「提醒设置」第 5 项，复制私密 `.ics` 地址。在 iPhone「日历」App 中点「日历 → 添加日历 → 添加订阅日历」，粘贴地址并按提示完成。[Apple 操作指南](https://support.apple.com/zh-cn/102301)
 - **验证订阅**　在行历中新建明天的全天计划，再到系统日历勾选该订阅，查看明天的事件。订阅只读，更新可能延迟。它包含工作计划及备注，不含随手记和假期。拿到链接即可读取，请勿公开或发到在线检测网站。
+
+## 作者与开发说明
+
+作者 [jason-vr3](https://github.com/jason-vr3)。本项目使用 OpenAI Codex 辅助开发，参与代码编写、审查、测试、打包和文档整理。

@@ -1,0 +1,22 @@
+行历 Chrono v1.0  ·  Windows x64 便携版
+
+1. 把整个压缩包解压到可写的固定目录，例如“文档\行历”。请保留 app 子目录。
+2. 双击 Chrono.exe。第一次使用请注册本地管理员。无需安装 Python、Node 或数据库。
+3. 程序优先使用 Edge 或 Chrome 独立窗口。也可打开 http://127.0.0.1:8765 。
+4. 关闭窗口后提醒服务仍在托盘运行。双击托盘图标重新打开，右键选择“退出行历和提醒”彻底退出。
+5. 如需开机自启，可在 Win+R 输入 shell:startup，将 Chrono.exe 的快捷方式放进去。在快捷方式目标末尾加空格和 --background 可只启动托盘。
+
+数据与迁移
+仅监听本机 127.0.0.1:8765，数据库保存在程序旁的 data\chrono.db。
+请勿同时启动其他使用 8765 端口的服务。请勿在不同目录运行多个副本。
+从旧版迁移时，先在旧版头像菜单导出 JSON，停止旧服务，再在新版注册、导入并重新配置提醒。
+保留完整本地环境时，请在旧服务完全退出后备份整个 data 目录，并在首次启动新版前复制到 Chrono.exe 旁。
+更新或移动前请从托盘退出并备份 data。请勿将 data 目录发送给其他人。
+
+适用环境
+Windows 10/11 x64，使用系统 .NET Framework 4.8 与已安装的浏览器。
+本机服务随电脑关机而停止。远程通知和后续年份假期更新需要联网。
+本包未附加可选 pywebpush 依赖。如需跨设备 Web Push 或 iPhone 订阅，建议使用 HTTPS 服务器版或云端版。
+随附官方 Python 3.14.11 嵌入运行时，许可见 app\runtime\LICENSE.txt。
+本应用未使用商业代码签名证书。请从项目 GitHub Release 下载，并核对同名 SHA-256 文件。
+https://github.com/jason-vr3/cy-calender/releases/tag/v1.0

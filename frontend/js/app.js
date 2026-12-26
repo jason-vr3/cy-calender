@@ -123,6 +123,7 @@ async function loadCalendar(preferences = false) {
     if (preferences) params.set("preferences", "1");
     const data = await api("/api/bootstrap?" + params, { signal: request.signal });
     if (request.signal.aborted) return false;
+    if (preferences) document.getElementById("editionName").textContent = data.edition || "行历 Chrono";
     loadedRange = data.range || null;
     store = { plans: data.plans || [], notes: data.notes || [] };
     indexDates();
@@ -1235,7 +1236,7 @@ function showIslandNotification(plan) {
     try {
       new Notification("行历 · 工作计划提醒", {
         body: `${prefix}${plan.title} (${plan.date})`,
-        icon: "/icons/icon.svg"
+        icon: "/icons/chrono-192.png"
       });
     } catch (e) {}
   }

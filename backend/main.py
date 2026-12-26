@@ -349,6 +349,8 @@ class ChronoRequestHandler(BaseHTTPRequestHandler):
             try:
                 conn.execute("BEGIN")
                 if not exporting and "preferences" in query:
+                    result["edition"] = ("Windows 单机版 v1.0" if os.environ.get("CHRONO_EDITION") == "windows"
+                                         else "NAS / 服务器版 v2.0")
                     result["user"]["holiday_mask"] = int(get_config(conn, f"holidays:{user['id']}", "25"))
                 plans = [] if lists == "notes" else conn.execute(f"SELECT * FROM plans {where} ORDER BY date, time", params)
                 result["plans"] = [serialize_plan(r) for r in plans]

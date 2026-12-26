@@ -62,7 +62,7 @@ def start_background_server() -> None:
     subprocess.Popen(
         [sys.executable, "-m", "backend.main"],
         cwd=str(BASE_DIR),
-        env={**os.environ, "CHRONO_HOST": HOST},
+        env={**os.environ, "CHRONO_HOST": HOST, "CHRONO_EDITION": "windows"},
         stdout=log_file,
         stderr=log_file,
         creationflags=creation_flags,
