@@ -38,6 +38,24 @@ async function run() {
     });
     const index = await page.goto(url+"/?date=2027-01-31");
     assert.equal(index.status(),200,(await page.textContent("body")).slice(0,300));
+    const appleIcon = page.locator('link[rel="apple-touch-icon"]');
+    assert.equal(await appleIcon.getAttribute("sizes"), "180x180");
+    const manifest = await (await page.request.get(url+"/manifest.json")).json();
+    const icons = [await appleIcon.getAttribute("href")];
+    for (const size of ["192x192", "512x512"]) {
+      icons.push(manifest.icons.find(icon => icon.sizes === size && icon.type === "image/png").src);
+    }
+    for (const [i, src] of icons.entries()) {
+      const response = await page.request.get(new URL(src, url).href);
+      assert.equal(response.status(), 200);
+      assert.match(response.headers()["content-type"], /^image\/png/);
+      const png = await response.body();
+      assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      const size = [180, 192, 512][i];
+      assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)], [size,size]);
+      assert.equal(png[25], 2, "opaque RGB PNG");
+    }
+    console.log("PASS home screen icons served as RGB PNGs");
     const status = await page.request.get(url+"/api/auth/status");
     assert.equal(status.status(),200,(await status.text()).slice(0,500));
     assert.ok(await page.locator("#authGate").count(),(await page.textContent("body")).slice(0,300));
